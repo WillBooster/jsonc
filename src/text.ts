@@ -71,7 +71,12 @@ export function findStringEnd(text: string, start: number): number {
 
 /** Reads the key that starts at `start` as a new string, since a part of the text would keep all of it in memory. */
 export function readKey(text: string, start: number): string {
-  return JSON.parse(text.slice(start, findStringEnd(text, start))) as string;
+  return JSON.parse(readKeyText(text, start)) as string;
+}
+
+/** Returns the key as written, with its quotes. */
+export function readKeyText(text: string, start: number): string {
+  return text.slice(start, findStringEnd(text, start));
 }
 
 /** Returns undefined if no comment starts at `start`, or -1 if the comment is unterminated. */

@@ -9,8 +9,7 @@ import {
   stringify,
   stringifyProperty,
 } from './format.js';
-import { parse } from './parse.js';
-import { findCommentEnd, readKey, skipWhitespace } from './text.js';
+import { findCommentEnd, readKey, readKeyText, skipWhitespace } from './text.js';
 import type { Node } from './tree.js';
 
 /**
@@ -76,7 +75,7 @@ export class Editor {
    */
   update(node: Node, value: JsonValue, isMultiline: boolean): string {
     if (node.kind === 'scalar') {
-      if (this.#read(node) === value) return this.#slice(node);
+      if (JSON.parse(this.#slice(node)) === value) return this.#slice(node);
     } else if (typeof value === 'object' && value !== null && Array.isArray(value) === (node.kind === 'array')) {
       const items = Array.isArray(value) ? this.#toElements(node, value) : this.#toProperties(node, value);
       return this.#render(node, items, isMultiline);
@@ -102,12 +101,14 @@ export class Editor {
   }
 
   #toElements(node: Node, values: readonly JsonValue[]): Item[] {
-    const sources = alignElements(this.#read(node) as unknown[], values);
+    const sources = alignElements(JSON.parse(this.#toJson(node)) as unknown[], values);
     const spansLines = this.spansLines(node);
     return values.map((value, i): Item => {
       const source = sources[i];
       if (!source) return { index: undefined, key: undefined, value };
-      return { ...source, body: this.#updateEntry(node.entries[source.index] as Node, value, spansLines) };
+      const entry = node.entries[source.index] as Node;
+      const body = source.isEqual ? this.#sliceEntry(entry) : this.#updateEntry(entry, value, spansLines);
+      return { index: source.index, isMoved: source.isMoved, body };
     });
   }
 
@@ -312,8 +313,12 @@ export class Editor {
     return this.#text.slice(entry.start, entry.end);
   }
 
-  #read(node: Node): unknown {
-    return parse(this.#slice(node));
+  /** Returns the JSON of the node. Unlike `parse`, this does not collect the comments, which only slow down edits. */
+  #toJson(node: Node): string {
+    if (node.kind === 'scalar') return this.#slice(node);
+    if (node.kind === 'array') return `[${node.entries.map((entry) => this.#toJson(entry)).join(',')}]`;
+    const properties = node.entries.map((entry) => `${readKeyText(this.#text, entry.start)}:${this.#toJson(entry)}`);
+    return `{${properties.join(',')}}`;
   }
 
   #slice(node: Node): string {
