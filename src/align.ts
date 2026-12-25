@@ -14,8 +14,8 @@ const MAX_CANDIDATES = 16;
 
 /**
  * Finds the old element that each new one continues: an equal one, or an object with the same identity. If their order
- * changed, as few as possible are moved. Where as many new as old elements are left between two of those in place, they
- * continue each other in order.
+ * changed, as few as possible are moved. Where one old and one new element are left between two of those in place, the new
+ * one replaces the old one.
  */
 export function alignElements(oldValues: readonly unknown[], newValues: readonly JsonValue[]): (Source | undefined)[] {
   const oldKeys = oldValues.map(toComparable);
@@ -26,8 +26,8 @@ export function alignElements(oldValues: readonly unknown[], newValues: readonly
   const sources = matchInOrder(oldKeys, newKeys);
   const movedSources = matchElsewhere(oldKeys, newKeys, sources);
   for (const { newIndices, oldIndices } of findGaps(sources, movedSources, oldKeys.length)) {
-    if (oldIndices.length !== newIndices.length) continue;
-    for (const [i, newIndex] of newIndices.entries()) sources[newIndex] = oldIndices[i];
+    const [newIndex] = newIndices;
+    if (newIndex !== undefined && newIndices.length === 1 && oldIndices.length === 1) sources[newIndex] = oldIndices[0];
   }
 
   return newKeys.map((_, newIndex) => {

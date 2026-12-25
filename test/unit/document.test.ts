@@ -203,6 +203,22 @@ test.each<[string, string, (document: JsoncDocument) => void, string]>([
     (d) => d.setIn([], [1, 3, 5]),
     '[\n  1,\n  3,\n  5\n]',
   ],
+  [
+    'follows the indentation of elements instead of their comments',
+    '[\n  1,\n// a\n  2, 3\n]',
+    (d) => {
+      d.set(2, 4);
+      d.setIn([], [1, 5, 2, 4]);
+      d.delete(2);
+    },
+    '[\n  1,\n  5,\n  4\n]',
+  ],
+  [
+    'does not give comments to other elements when several are replaced',
+    '[\n  "a", // a\n  "b", // b\n  "c" // c\n]',
+    (d) => d.setIn([], ['d', 'e', 'c']),
+    '[\n  "d",\n  "e",\n  "c" // c\n]',
+  ],
   ['ignores spaces at the end of lines', '[\n  1, \n  2 \n]', (d) => d.set(2, 3), '[\n  1, \n  2, \n  3\n]'],
   [
     'keeps a detached comment above the property that replaces the one below it',

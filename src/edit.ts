@@ -181,9 +181,10 @@ export class Editor {
     valueIndent: string | undefined,
     moved = EMPTY_CHUNK
   ): Piece {
-    const ownIndent = /^[\r\n]+([\t ]*)/.exec(neighbor.before)?.[1];
+    const place = getPlace(neighbor.before);
+    const ownIndent = startsWithLineBreak(place) ? place.replace(/^[\r\n]+/, '') : undefined;
     const { after, beforeComma } = moved;
-    let before = takesPlace || ownIndent !== undefined ? getLeadingWhitespace(neighbor.before) : getSpace(this.#format);
+    let before = takesPlace || ownIndent !== undefined ? place : getSpace(this.#format);
     // Comments in the lines above the moved entry keep their lines.
     if (moved.before.trim() !== '') {
       before = startsWithLineBreak(moved.before) ? moved.before : before + moved.before.trimStart();
@@ -238,7 +239,7 @@ export class Editor {
 
     // An entry within a line takes over the start of the line if that is deleted.
     const lineStart = deleted.findLast((chunk) => startsWithLineBreak(chunk.before));
-    if (lineStart) return kept + getLeadingWhitespace(lineStart.before) + before.trimStart();
+    if (lineStart) return kept + getPlace(lineStart.before) + before.trimStart();
     if (isFirst) return getLeadingWhitespace((chunks[0] as Chunk).before) + before.trimStart();
     // The first entry has no space before it if it follows the opening bracket.
     return index === 0 ? getSpace(this.#format) + before.trimStart() : before;
@@ -348,6 +349,11 @@ function endsWithLineComment(comments: string): boolean {
 
 function startsWithLineBreak(text: string): boolean {
   return hasLineBreak(getLeadingWhitespace(text));
+}
+
+/** Returns the whitespace that puts an entry where `before` puts one, which is that before the comments in the same line. */
+function getPlace(before: string): string {
+  return /(?:\r\n|\r|\n)[\t ]*$/.exec(before)?.[0] ?? getLeadingWhitespace(before);
 }
 
 function getLeadingWhitespace(text: string): string {
