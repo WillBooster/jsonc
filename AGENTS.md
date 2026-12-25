@@ -1,0 +1,51 @@
+## Project Information
+
+- Name: `@willbooster/jsonc`
+- Description: Zero-dependency JSONC parser and comment-preserving editor written in TypeScript
+- Package Manager: bun
+- This codebase is yours: how it's built is your call, and you'll keep building on it; what it's for is set by the requester.
+
+## General Instructions
+
+- If on `main`, create a new branch; otherwise work on the current branch.
+- Run `git` commands one at a time to avoid `index.lock` conflicts.
+- Write every artifact in English, except text whose language is part of what the code handles (e.g., UI strings, test inputs).
+- Investigate the root cause of an issue (including a test failure), e.g. via debug logs or screenshots, and fix it instead of working around it.
+- Before raising a concern, a conditional ("if X, ..."), or a question to the user, settle its premise yourself from the code, documentation, issues, and primary sources, and cite that evidence. Decide what those cannot settle (e.g., between readings of the requester's intent, between designs, or whether to file an issue; not a fact the task needs, such as a contracted value) yourself by the request, without taking on work or permissions the task did not give you, and proceed: the requester reviews the decision afterwards, so state what you chose, the alternative you rejected, and how to reverse it in your final response and, when the decision shaped a PR's change, in a `chosen` line of its Requirements section.
+- Use any tool available, including logged-in CLIs (e.g., `railway`, `cf`). Ask the user only when you cannot proceed on your own (e.g., a login is required), and always before a hard-to-reverse action the user did not explicitly request on a deployed environment's resources you did not create in the task (e.g., deleting data, variables, volumes, or services).
+- After making changes, run locally only `bun run verify` (type checking and linting; up to 10 minutes) and the relevant tests (e.g., `bun wb test test/unit/example.test.ts --grep 'case name'`); leave the full suite (`bun run verify-full`; up to 1 hour) to the PR's CI, or run it locally if PR CI does not. Fix errors your change caused, including CI failures, until they pass; report a failure that also occurs on the base branch or comes from infrastructure, with its evidence, instead of working around it.
+  - Wait for a command to finish without restarting it, by completion notification or the longest permitted wait; no output does not mean it has stopped. If its output is not enough, read the log file it names before rerunning. If the environment kills long-running commands, run them detached with a saved log and exit status.
+  - `verify` prints `code-gauge` violations without failing; follow the handling instructions printed after them.
+- Once verified, commit and push to the current branch, and create a PR via `gh` if none exists for the branch, unless the user asked only for an investigation, an experiment, or a local change. Use Conventional Commits and create new commits instead of amending. End the commit message with a blank line followed by `Co-authored-by: WillBooster (AGENT_NAME) <agent@willbooster.com>`, replacing only `AGENT_NAME` with your agent name (e.g., `Claude Code`), the only AI attribution to add.
+- Base every PR body, also when updating one, on `.github/pull_request_template.md`, even when a skill or workflow supplies its own skeleton: keep the template's headings in order and follow its comments.
+- Base each issue on the closest template under `.github/ISSUE_TEMPLATE/` (none for a question or note that fits no template) and follow its comments.
+- In explanatory text (commit messages, PR bodies, documentation, code comments, etc.) other than the PR body's Requirements section, the front matter of `README.md`, and files that record history by design (e.g., a changelog), describe only the current implementation: name only identifiers, features, and concepts you confirm exist in the final diff or the current codebase, and mention a past state only where needed to understand the current design or when explicitly asked. Delete or rewrite such text that no longer matches, even in files you are not otherwise changing.
+- Use heredoc for multi-line command input (e.g., `git commit -F -`, `gh pr create --body-file -`).
+- Put temporary files in `.tmp`; use `/tmp` only for files that must live outside the repo.
+- Before finishing, without asking, delete every temporary file, backup, and external resource (e.g., databases, deployed Workers, branches) you created for experiments or verification, after recording findings worth keeping in your final response or a file you keep. Keep one only when a next step the user requested needs it or it holds the only copy of pre-task data the task was not meant to discard (e.g., a backup a tool kept because restoring it conflicted), and then state in your final response why and the command that deletes it.
+- `AGENTS.md` and `.gemini/styleguide.md` are generated by `wbfy`: edit agent instructions only in `AGENTS_EXTRA.md`, and the following only in the YAML front matter of `README.md`, from what the project's owners have stated, never inferred from the code: `purpose` (text: whose situation the project exists to change, and how), `goals` (list: the conditions under which the purpose is realized, highest priority first), `nonGoals` (list: what is deliberately left out), and `milestones` (list: the checkpoints on the way to the goals, each a capability to ship or a business result to reach that can be decided as reached or not, as a target without its current value, in the order to reach them; delete one once it is reached). Each list holds at most five items. When the repository ships several products with directions of their own, `products` maps each product's name to these keys for that product alone, with the same limits. This repository is public: write there only what may be public.
+
+## Coding Style
+
+- Use camelCase file names for JavaScript/TypeScript (PascalCase for React components).
+- In code your change touches, eliminate redundancy without changing behavior.
+- Place calling functions above the functions they call (top-down order), including functions assigned to a const unless referenced during module evaluation; place other variable and type declarations above their usage.
+- Comments and JSDoc: every reader has the source, so write one only when a plausible edit would break something without that knowledge and no type check, lint rule, or test would catch it; first encode the knowledge in code (a name, a type, an `assert`, a test) and comment only what cannot be encoded: an odd-looking workaround, a dependency on a fact outside the repository, or a rejected alternative and why. Put a contract of the declared symbol in JSDoc and line-specific knowledge in an inline comment. Delete comments that fail this test in files you touch. Exception: the exported API of a package published to npm may carry JSDoc describing what it does and how to call it, because its users read it without the source.
+- Never explain how WillBooster's in-house tools (e.g., `wb`, `wbfy`) work in code comments or documents outside the tool's own package, except in instructions for AI agents (e.g., do not note that `PORT` is unset because `wb` picks a free port).
+- If lint errors or warnings cannot be fixed, use ignore comments with reasons (e.g., `// oxlint-disable-next-line <rule> -- <reason>`).
+- Prefer `undefined` over `null` unless required by APIs or libraries.
+- Validate JavaScript objects (e.g., parsed JSON, API responses) with `zod` whenever possible instead of hand-written checks or type assertions.
+- Read structured text (e.g., JSON, YAML, TOML, Markdown, HTML, shell scripts) with a built-in or well-established parser, never with regular expressions or character scanning over its syntax; to edit it while keeping comments and formatting, locate the affected nodes or insertion points with a parser that reports source ranges (or use its editing API) and patch only that text.
+- Build prompts as a single template literal instead of `join()` on a pre-computable array of strings.
+- Assume all environment variables are defined; if validation is needed, `assert` them at startup to fail fast.
+- Assume local tools such as `git`, `gh`, and `ghq` are installed and authenticated.
+- Ensure compatibility only with macOS and Linux; do not include Windows-specific code.
+
+## Maintenance Scope
+
+This package parses and edits JSON with comments and trailing commas while keeping comments and formatting. Keep these properties:
+
+- No runtime dependencies, and only a few devDependencies: the package exists to reduce npm supply-chain risk.
+- Only standard ECMAScript APIs, so that it runs in Node.js, Bun, browsers, and Cloudflare Workers.
+- Parsing takes time linear in the input size.
+- Malformed input throws an error with its position instead of being guessed at.
