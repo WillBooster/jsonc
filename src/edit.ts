@@ -264,12 +264,9 @@ export class Editor {
     let previousComments = header;
     for (const [i, { after, before, beforeComma, body, loose }] of pieces.entries()) {
       const next = pieces[i + 1];
-      // A comment between the comma and an entry in the same line would belong to that entry.
-      const isCommaLast =
-        next !== undefined && after.trim() !== '' && !startsWithLineBreak(next.before) && !endsWithLineComment(after);
       const comma = next !== undefined || hasTrailingComma ? ',' : '';
       output += this.#breakAfterLineComment(previousComments, before, node, this.#format.indentUnit);
-      const end = isCommaLast ? after + comma : comma + after;
+      const end = next && isCommaLast(after, next.before) ? after + comma : comma + after;
       // A comment that takes the place of a comma in a later line would not belong to the entry any more.
       const isTrimmed = loose.trim() === '' ? !end.startsWith(',') : end === '' && startsWithLineBreak(tail);
       const rest = (isTrimmed ? loose.trimEnd() : loose) + end;
@@ -377,6 +374,11 @@ function endsWithLineComment(comments: string): boolean {
     position = skipWhitespace(comments, findCommentEnd(comments, position) as number);
   }
   return false;
+}
+
+/** Whether the comma goes behind the comments, which would belong to the next entry behind a comma in the same line. */
+function isCommaLast(comments: string, nextBefore: string): boolean {
+  return comments.trim() !== '' && !startsWithLineBreak(nextBefore) && !endsWithLineComment(comments);
 }
 
 function startsWithLineBreak(text: string): boolean {
