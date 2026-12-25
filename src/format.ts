@@ -20,13 +20,13 @@ export function detectFormat(text: string, root: Node | undefined, getLineIndent
     const node = nodes.pop() as Node;
     if (node.kind === 'scalar') continue;
 
-    const [first] = node.entries;
-    const indent = first && getOwnLineIndent(text, first.offset);
-    if (indent !== undefined) {
-      const outerIndent = getLineIndent(node.offset);
-      if (indent.startsWith(outerIndent)) indentUnit ??= indent.slice(outerIndent.length);
+    const outerIndent = getLineIndent(node.offset);
+    for (const { offset, value } of node.entries) {
+      const indent = getOwnLineIndent(text, offset);
+      if (indent?.startsWith(outerIndent)) indentUnit ??= indent.slice(outerIndent.length);
+      isSpaced ??= hasSpaceBefore(text, value.offset);
+      if (indentUnit !== undefined && isSpaced !== undefined) break;
     }
-    for (const { value } of node.entries) isSpaced ??= hasSpaceBefore(text, value.offset);
     for (let i = node.entries.length - 1; i >= 0; i--) nodes.push((node.entries[i] as { value: Node }).value);
   }
   return {
@@ -56,10 +56,15 @@ export function createIndentReader(text: string): (offset: number) => string {
   };
 }
 
-/** The indentation before `offset`, or undefined if anything else precedes it in its line. */
+/** The indentation of the line that an entry starts, or undefined if more than block comments precedes it there. */
 function getOwnLineIndent(text: string, offset: number): string | undefined {
-  const start = getBlankStart(text, offset);
-  return /[\r\n]/.test(text.charAt(start - 1)) ? text.slice(start, offset) : undefined;
+  let end = offset;
+  let start = getBlankStart(text, end);
+  while (text.endsWith('*/', start)) {
+    end = text.lastIndexOf('/*', start - '/**/'.length);
+    start = getBlankStart(text, end);
+  }
+  return /[\r\n]/.test(text.charAt(start - 1)) ? text.slice(start, end) : undefined;
 }
 
 /** Whether blanks separate a value from the colon or comma before it, or undefined if anything else does. */
