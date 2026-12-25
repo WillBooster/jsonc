@@ -132,8 +132,9 @@ function matchElements(
   const current = elements.map((element) => getIdentity(element));
   if (parsed?.length === current.length && parsed.every((element, i) => element === current[i])) return entries;
 
-  const parsedIndices = parsed && groupIndices(parsed);
-  const currentIndices = groupIndices(current);
+  const candidates = new Set(identities.values());
+  const parsedIndices = parsed && groupIndices(parsed, (i) => candidates.has(parsed[i]));
+  const currentIndices = groupIndices(current, (i) => candidates.has(current[i]));
   const result = new Map<unknown, EntryComments>();
   for (const [index, identity] of identities) {
     const indices = currentIndices.get(identity);
