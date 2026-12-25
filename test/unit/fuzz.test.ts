@@ -162,8 +162,10 @@ function writeCommentedArray(random: Random, ids: number[]): string {
     if (random.integer(3) === 0) text += `/* <${id}> */ `;
     text += id;
     if (random.integer(3) === 0) text += ` /* <${id}> */`;
-    if (index < ids.length - 1 || hasTrailingComma) text += ',';
-    if (random.integer(3) === 0) text += ` ${random.pick([`// <${id}>`, `/* <${id}> */`])}${lineBreak}`;
+    const comment = random.pick(['', '', ` // <${id}>`, ` /* <${id}> */`]);
+    const hasComma = index < ids.length - 1 || hasTrailingComma;
+    text += hasComma ? random.pick([`,${comment}`, `${lineBreak}  ,${comment}`, `${comment}${lineBreak}  ,`]) : comment;
+    if (comment !== '') text += lineBreak;
   }
   return `${text}${random.pick(['', ' ', lineBreak])}${/\/\/[^\r\n]*$/.test(text) ? lineBreak : ''}]`;
 }

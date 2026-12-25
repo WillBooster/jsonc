@@ -269,10 +269,13 @@ export class Editor {
         next !== undefined && after.trim() !== '' && !startsWithLineBreak(next.before) && !endsWithLineComment(after);
       const comma = next !== undefined || hasTrailingComma ? ',' : '';
       output += this.#breakAfterLineComment(previousComments, before, node, this.#format.indentUnit);
-      const isLooseLast = comma === '' && after === '' && startsWithLineBreak(tail);
-      output +=
-        body + beforeComma + (isLooseLast ? loose.trimEnd() : loose) + (isCommaLast ? after + comma : comma + after);
-      previousComments = after;
+      const end = isCommaLast ? after + comma : comma + after;
+      // A comment that takes the place of a comma in a later line would not belong to the entry any more.
+      const isTrimmed = loose.trim() === '' ? !end.startsWith(',') : end === '' && startsWithLineBreak(tail);
+      const rest = (isTrimmed ? loose.trimEnd() : loose) + end;
+      output += body + beforeComma;
+      if (rest !== '') output += this.#breakAfterLineComment(beforeComma, rest, node, this.#format.indentUnit);
+      previousComments = rest === '' ? beforeComma : after;
     }
     return output + this.#breakAfterLineComment(previousComments, tail, node, '');
   }
