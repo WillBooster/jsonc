@@ -37,6 +37,8 @@ export interface Node {
   kind: 'scalar' | 'object' | 'array';
   /** The offset of the key, or of the value if there is none. */
   start: number;
+  /** Whether the key has escape sequences. */
+  isKeyEscaped: boolean;
   /** The offset of the value. */
   offset: number;
   /** The end of the value. */
@@ -67,6 +69,19 @@ export function shift(node: Node, offset: number, distance: number): void {
   }
 }
 
+/** Creates a function that finds the properties with a key, without reading the keys that have no escape sequences. */
+export function createKeyMatcher(text: string, key: string): (property: Node) => boolean {
+  const hasQuote = key.includes('"');
+  return ({ isKeyEscaped, start }) => {
+    if (isKeyEscaped) return readKey(text, start) === key;
+    if (hasQuote || text.codePointAt(start + key.length + 1) !== QUOTE) return false;
+    // Backward, since similar keys mostly differ at the end. This is several times as fast as `startsWith` in V8.
+    let i = key.length - 1;
+    while (i >= 0 && text.codePointAt(start + i + 1) === key.codePointAt(i)) i--;
+    return i < 0;
+  };
+}
+
 class Parser {
   readonly #text: string;
   readonly #allowTrailingComma: boolean;
@@ -83,13 +98,13 @@ class Parser {
   read(depth: number): Node | undefined {
     this.#skipTrivia();
     if (this.#position === this.#text.length) return undefined;
-    const root = this.#readValue(this.#position, depth + 1);
+    const root = this.#readValue(this.#position, false, depth + 1);
     this.#skipTrivia();
     if (this.#position < this.#text.length) throw this.#unexpected('the end of the text');
     return root;
   }
 
-  #readValue(start: number, depth: number): Node {
+  #readValue(start: number, isKeyEscaped: boolean, depth: number): Node {
     const offset = this.#position;
     const code = this.#text.codePointAt(offset);
     let kind: Node['kind'] = 'scalar';
@@ -105,7 +120,7 @@ class Parser {
     } else {
       this.#skipNumberOrLiteral();
     }
-    return { kind, start, offset, end: this.#position, comma: undefined, entries };
+    return { kind, start, isKeyEscaped, offset, end: this.#position, comma: undefined, entries };
   }
 
   // code-gauge-allow functionCognitiveComplexity -- arrays and objects share one loop.
@@ -123,8 +138,8 @@ class Parser {
       }
 
       const start = this.#position;
-      if (kind === 'object') this.#skipKey(keys);
-      previous = this.#readValue(start, depth + 1);
+      const isKeyEscaped = kind === 'object' && this.#skipKey(keys);
+      previous = this.#readValue(start, isKeyEscaped, depth + 1);
       entries.push(previous);
       this.#skipTrivia();
       if (this.#text.codePointAt(this.#position) !== COMMA) continue;
@@ -139,10 +154,11 @@ class Parser {
     return entries;
   }
 
-  #skipKey(keys: Set<string> | undefined): void {
+  /** Returns whether the key has escape sequences. */
+  #skipKey(keys: Set<string> | undefined): boolean {
     if (this.#text.codePointAt(this.#position) !== QUOTE) throw this.#unexpected('a double-quoted key');
     const offset = this.#position;
-    this.#skipString();
+    const isEscaped = this.#skipString();
     if (keys) {
       const key = readKey(this.#text, offset);
       if (keys.has(key)) throw createError(this.#text, offset, `Duplicate key ${JSON.stringify(key)}`);
@@ -152,11 +168,14 @@ class Parser {
     if (this.#text.codePointAt(this.#position) !== COLON) throw this.#unexpected('":"');
     this.#position++;
     this.#skipTrivia();
+    return isEscaped;
   }
 
-  #skipString(): void {
+  /** Returns whether the string has escape sequences. */
+  #skipString(): boolean {
     const start = this.#position;
     let position = start + 1;
+    let hasEscape = false;
     for (;;) {
       const code = this.#text.codePointAt(position);
       if (code === QUOTE) break;
@@ -166,11 +185,13 @@ class Parser {
         ESCAPE.lastIndex = position;
         if (!ESCAPE.test(this.#text)) throw createError(this.#text, position, 'Invalid escape sequence');
         position = ESCAPE.lastIndex;
+        hasEscape = true;
       } else {
         position++;
       }
     }
     this.#position = position + 1;
+    return hasEscape;
   }
 
   #skipNumberOrLiteral(): void {

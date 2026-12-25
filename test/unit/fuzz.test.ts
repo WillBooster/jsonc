@@ -2,7 +2,6 @@ import type { ParseError } from 'jsonc-parser';
 import { parse as parseWithOracle } from 'jsonc-parser';
 import { expect, test } from 'vitest';
 
-import type { JsoncDocument } from '../../src/index.js';
 import { JsoncParseError, parse, parseDocument, stringify } from '../../src/index.js';
 import type { Random } from '../helpers/random.js';
 import { createRandom } from '../helpers/random.js';
@@ -140,41 +139,38 @@ test(
       const text = writeCommentedArray(random, ids);
       const document = parseDocument(text);
       const values = parse(text) as number[];
+      const expectOwnCommentsEverywhere = (): void => {
+        document.setIn([], values);
+        expect(document.toJS()).toEqual(values);
+        expectOwnComments(random, document.toString(), values, text);
+        expectOwnComments(random, stringify(values), values, text);
+      };
       for (let j = random.integer(4); j > 0; j--) values.splice(random.integer(values.length + 1), 1);
-      document.setIn([], values);
-      expectOwnComments(document, values, text);
-      expectOwnComments(parseDocument(stringify(values)), values, text);
+      expectOwnCommentsEverywhere();
       if (random.pick([true, false])) values.sort(() => random.integer(3) - 1);
       for (let j = random.integer(3); j > 0; j--) values.splice(random.integer(values.length + 1), 0, 100 + j);
-      document.setIn([], values);
-      expect(document.toJS()).toEqual(values);
-      expectOwnComments(document, values, text);
-      const written = parseDocument(stringify(values));
-      expectOwnComments(written, values, text);
-
-      while (values.length > 0) {
-        const index = random.integer(values.length);
-        values.splice(index, 1);
-        // Shows that the comments are not only in order but next to their elements.
-        for (const changed of [document, written]) {
-          changed.delete(index);
-          expectOwnComments(changed, values, text);
-        }
-      }
+      expectOwnCommentsEverywhere();
     }
   },
   TIMEOUT
 );
 
-function expectOwnComments(document: JsoncDocument, values: number[], text: string): void {
-  const comments = document.getComments().map((comment) => comment.text);
-  const expected = values.flatMap((id) => comments.filter((comment) => comment.includes(`<${id}>`)));
-  const message = JSON.stringify({ text, result: document.toString() });
-  expect(comments, message).toEqual(expected);
-  for (const id of values.filter((value) => value < 100)) {
-    expect(comments.filter((comment) => comment.includes(`<${id}>`)).length, message).toBe(
-      text.split(`<${id}>`).length - 1
-    );
+/** Deletes the elements one by one, which shows that the comments are not only in order but next to their elements. */
+function expectOwnComments(random: Random, result: string, values: readonly number[], text: string): void {
+  const document = parseDocument(result);
+  const message = JSON.stringify({ text, result });
+  for (let remaining = values; ;) {
+    const comments = document.getComments().map((comment) => comment.text);
+    const expected = remaining.flatMap((id) => comments.filter((comment) => comment.includes(`<${id}>`)));
+    expect(comments, message).toEqual(expected);
+    for (const id of remaining.filter((value) => value < 100)) {
+      const count = comments.filter((comment) => comment.includes(`<${id}>`)).length;
+      expect(count, message).toBe(text.split(`<${id}>`).length - 1);
+    }
+    if (remaining.length === 0) break;
+    const index = random.integer(remaining.length);
+    remaining = remaining.toSpliced(index, 1);
+    document.delete(index);
   }
 }
 

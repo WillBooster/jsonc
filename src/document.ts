@@ -3,9 +3,9 @@ import { JsoncParseError } from './error.js';
 import type { JsonValue } from './format.js';
 import { toJsonValue } from './format.js';
 import { parse } from './parse.js';
-import { findComments, isBlank, isLineBreak, readKey } from './text.js';
+import { findComments, isBlank, isLineBreak } from './text.js';
 import type { Node, ParseOptions } from './tree.js';
-import { parseTree, shift } from './tree.js';
+import { createKeyMatcher, parseTree, shift } from './tree.js';
 
 /** Keys of objects and indices of arrays, from the outermost to the innermost. */
 export type JsoncPath = readonly (string | number)[];
@@ -129,8 +129,8 @@ export class JsoncDocument {
     const target = container && this.#findEntry(container, key);
     if (!target) return false;
 
-    const isRemoved = (entry: Node): boolean =>
-      typeof key === 'string' ? readKey(this.#text, entry.start) === key : entry === target;
+    const isRemoved =
+      typeof key === 'string' ? createKeyMatcher(this.#text, key) : (entry: Node): boolean => entry === target;
     const editor = new Editor(this.#text, this.#root);
     this.#replace(container, editor.remove(container, isRemoved), path.length - 1);
     return true;
@@ -175,7 +175,7 @@ export class JsoncDocument {
     if (typeof key === 'number') return node.kind === 'array' ? node.entries[key] : undefined;
     if (node.kind !== 'object') return undefined;
     // The last one of duplicate keys counts.
-    return node.entries.findLast(({ start }) => readKey(this.#text, start) === key);
+    return node.entries.findLast(createKeyMatcher(this.#text, key));
   }
 
   /** Parses only the new text, and moves what follows it. */

@@ -282,6 +282,13 @@ test.each<[string, string, (document: JsoncDocument) => void, new (message?: str
   expect(String(document)).toBe(text);
 });
 
+test('finds keys however they are written', () => {
+  const document = parseDocument(String.raw`{"\u0061":1,"b\"":2,"c":3,"\\":4,"d":5}`);
+  const keys = ['a', 'b"', 'c', '\\', 'd'];
+  expect(keys.map((key) => document.get(key))).toEqual([1, 2, 3, 4, 5]);
+  for (const key of ['c":3,"d', 'b', String.raw`\\`, String.raw`b\"`]) expect(document.has(key)).toBe(false);
+});
+
 test('tells documents without a value', () => {
   expect(parseDocument('\uFEFF /* a */ // b').toJS()).toBeUndefined();
   expect(parseDocument('null').toJS()).toBeNull();
