@@ -23,6 +23,8 @@ beforeAll(() => {
   const packageDirPath = path.join(consumerDirPath, 'node_modules/@willbooster/jsonc');
   fs.rmSync(consumerDirPath, { force: true, recursive: true });
   fs.mkdirSync(packageDirPath, { recursive: true });
+  // Without a package.json here, the package would resolve to the repository instead of the unpacked files.
+  fs.writeFileSync(path.join(consumerDirPath, 'package.json'), '{"type":"module"}');
   run('bun', ['run', 'build'], rootDirPath);
   run('bun', ['pm', 'pack', '--ignore-scripts', '--filename', path.join(consumerDirPath, 'package.tgz')], rootDirPath);
   run('tar', ['-xzf', 'package.tgz', '-C', packageDirPath, '--strip-components=1'], consumerDirPath);

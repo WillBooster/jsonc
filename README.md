@@ -99,9 +99,11 @@ Setting a value changes only what differs from the current one, at any depth, an
 changes nothing:
 
 - New properties go behind the property that they follow in the new object, and `set` with a new key appends. To prepend
-  one, pass it first: `document.setIn([], { $schema, ...document.toJS() })`. Existing properties keep their order.
-- Elements that an array keeps in the same order stay untouched. Between those, if as many elements are added as
-  removed, the new ones replace the old ones in place. Otherwise, the old ones are deleted and the new ones inserted.
+  one, pass it first: `document.setIn([], { $schema, ...(document.toJS() as object) })`. Existing properties keep their order.
+- Elements that an array keeps stay as they are, and move along with their comments if their order changes. Among the
+  others, a new array or object changes the old one in the same order that shares the most content with it. Between
+  those, if as many elements are added as removed, the new ones replace the old ones in place. Otherwise, the old ones
+  are deleted and the new ones inserted.
 - New text follows the indentation, line breaks, and spacing of the document.
 - `set` and `delete` treat duplicate keys as `parse` does: `set` changes the last one, and `delete` deletes all.
 
@@ -125,9 +127,9 @@ comments that an edit deletes, compare the results of `getComments` before and a
 | `findNodeAtLocation(parseTree(text), path)`       | `parseDocument(text).hasIn(path)` or `.getIn(path)`       |
 | `applyEdits(text, modify(text, path, value))`     | `document.setIn(path, value)`, then `document.toString()` |
 | `applyEdits(text, modify(text, path, undefined))` | `document.deleteIn(path)`, then `document.toString()`     |
-| `stripComments`                                   | `JSON.stringify(parse(text))`                             |
 
-Trailing commas are accepted by default, and a leading byte order mark is not an error.
+There is no counterpart of `stripComments`, which keeps the rest of the text as it is. Trailing commas are accepted by
+default, and a leading byte order mark is not an error.
 
 ## Development
 

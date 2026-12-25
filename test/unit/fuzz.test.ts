@@ -119,6 +119,7 @@ test(
       const values = ids.filter(() => random.integer(3) > 0);
       document.setIn([], values);
       expectOwnComments(document, values, text);
+      if (random.pick([true, false])) values.sort(() => random.integer(3) - 1);
       for (let j = random.integer(3); j > 0; j--) values.splice(random.integer(values.length + 1), 0, 100 + j);
       document.setIn([], values);
       expect(document.toJS()).toEqual(values);

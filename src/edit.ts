@@ -4,8 +4,13 @@ import { createIndentReader, detectFormat, getSpace, stringify, stringifyPropert
 import type { ContainerNode, Entry, Node } from './parse.js';
 import { findCommentEnd, skipWhitespace, toJs } from './parse.js';
 
-/** An entry to write: an existing one with its new text, or a new one with its value. */
-type Item = { index: number; body: string } | { index: undefined; key: string | undefined; value: JsonValue };
+/**
+ * An entry to write: an existing one with its new text, or a new one with its value. The existing ones are in their
+ * original order except for those marked as moved.
+ */
+type Item =
+  | { index: number; body: string; isMoved?: boolean }
+  | { index: undefined; isMoved?: undefined; key: string | undefined; value: JsonValue };
 
 /** An existing entry with the whitespace and comments that belong to it. */
 interface Chunk {
@@ -17,6 +22,8 @@ interface Chunk {
   /** Comments that follow in the same line, after the comma if there is one. */
   after: string;
 }
+
+const EMPTY_CHUNK: Chunk = { detached: '', before: '', beforeComma: '', after: '' };
 
 interface Layout {
   /** Comments in the line of the opening bracket, if no entry follows in that line. */
@@ -84,9 +91,9 @@ export class Editor {
     const sources = alignElements(toJs(node) as unknown[], values);
     const spansLines = this.spansLines(node);
     return values.map((value, i): Item => {
-      const index = sources[i];
-      if (index === undefined) return { index, key: undefined, value };
-      return { index, body: this.#updateEntry(node.entries[index] as Entry, value, spansLines) };
+      const source = sources[i];
+      if (!source) return { index: undefined, key: undefined, value };
+      return { ...source, body: this.#updateEntry(node.entries[source.index] as Entry, value, spansLines) };
     });
   }
 
@@ -128,7 +135,7 @@ export class Editor {
     return this.#text.slice(entry.offset, entry.value.offset) + this.update(entry.value, value, isMultiline);
   }
 
-  /** Writes the container with the items, whose existing entries must be in their original order. */
+  // code-gauge-allow functionCognitiveComplexity -- both kinds of items advance the same position in the old entries.
   #render(node: ContainerNode, items: readonly Item[], isMultiline: boolean): string {
     const lastEntry = node.entries.at(-1);
     if (!lastEntry) return this.#fill(node, items, isMultiline);
@@ -136,12 +143,16 @@ export class Editor {
     const { chunks, header, tail } = this.#readLayout(node);
     const valueIndent = this.spansLines(node) ? this.#getLineIndent(lastEntry.offset) : undefined;
     const pieces: Piece[] = [];
+    const keptIndices = new Set(items.map((item) => (item.isMoved ? undefined : item.index)));
     let nextIndex = 0;
     for (const item of items) {
       const isFirst = pieces.length === 0;
-      if (item.index === undefined) {
+      if (item.index === undefined || item.isMoved) {
         const neighbor = (chunks[nextIndex] ?? chunks.at(-1)) as Chunk;
-        pieces.push(this.#createPiece(item, neighbor, isFirst, valueIndent));
+        const isReplacing = nextIndex < chunks.length && !keptIndices.has(nextIndex);
+        const moved = item.index === undefined ? undefined : chunks[item.index];
+        pieces.push(this.#createPiece(item, neighbor, isFirst || isReplacing, valueIndent, moved));
+        if (isReplacing) nextIndex++;
       } else {
         const before = this.#closeGap(chunks, nextIndex, item.index, isFirst);
         pieces.push({ ...(chunks[item.index] as Chunk), before, body: item.body });
@@ -157,19 +168,32 @@ export class Editor {
   }
 
   /**
-   * Places a new entry as its neighbor is placed.
+   * Places an entry as its neighbor is placed.
    *
+   * @param takesPlace Whether the entry goes below the detached comments of its neighbor.
    * @param valueIndent The indentation of the line that a new array or object starts in, if it may span lines.
+   * @param moved The place that the entry comes from, whose comments it brings along.
    */
-  #createPiece(item: Item, neighbor: Chunk, isFirst: boolean, valueIndent: string | undefined): Piece {
+  #createPiece(
+    item: Item,
+    neighbor: Chunk,
+    takesPlace: boolean,
+    valueIndent: string | undefined,
+    moved = EMPTY_CHUNK
+  ): Piece {
     const ownIndent = /^[\r\n]+([\t ]*)/.exec(neighbor.before)?.[1];
-    let before = isFirst || ownIndent !== undefined ? getLeadingWhitespace(neighbor.before) : getSpace(this.#format);
-    if (isFirst) {
+    const { after, beforeComma } = moved;
+    let before = takesPlace || ownIndent !== undefined ? getLeadingWhitespace(neighbor.before) : getSpace(this.#format);
+    // Comments in the lines above the moved entry keep their lines.
+    if (moved.before.trim() !== '') {
+      before = startsWithLineBreak(moved.before) ? moved.before : before + moved.before.trimStart();
+    }
+    if (takesPlace) {
       before = neighbor.detached + before;
       neighbor.detached = '';
     }
     const body = this.#stringifyItem(item, valueIndent === undefined ? undefined : (ownIndent ?? valueIndent));
-    return { before, body, beforeComma: '', after: '' };
+    return { before, body, beforeComma, after };
   }
 
   /** Writes a container without entries. Its comments stay above the new entries. */
@@ -217,8 +241,7 @@ export class Editor {
       return (detached || kept) + before;
     }
     if (index === 0 || detached.trim() !== '') return detached + before;
-    // A comment that starts a line would belong to the container in the line of the opening bracket.
-    if (before.trim() !== '' && startsWithLineBreak(before)) return before;
+    if (startsWithLineBreak(before)) return before;
     return getLeadingWhitespace((chunks[0] as Chunk).before) + before.trimStart();
   }
 
@@ -234,7 +257,8 @@ export class Editor {
     for (const [i, { after, before, beforeComma, body }] of pieces.entries()) {
       const next = pieces[i + 1];
       // A comment between the comma and an entry in the same line would belong to that entry.
-      const isCommaLast = next !== undefined && !startsWithLineBreak(next.before) && !endsWithLineComment(after);
+      const isCommaLast =
+        next !== undefined && after.trim() !== '' && !startsWithLineBreak(next.before) && !endsWithLineComment(after);
       const comma = next !== undefined || hasTrailingComma ? ',' : '';
       output += this.#breakAfterLineComment(previousComments, before, node, this.#format.indentUnit);
       output += body + beforeComma + (isCommaLast ? after + comma : comma + after);
@@ -277,7 +301,7 @@ export class Editor {
 }
 
 /**
- * Splits whitespace and comments into the comments in the line of what precedes the gap, unless an entry follows in
+ * Splits whitespace and comments into those in the line of what precedes the gap, unless an entry follows in
  * that line, the part up to the last blank line, and the rest.
  */
 function splitGap(gap: string, isBeforeClosing: boolean): { sameLine: string; detached: string; before: string } {
@@ -287,7 +311,9 @@ function splitGap(gap: string, isBeforeClosing: boolean): { sameLine: string; de
   for (;;) {
     const whitespaceEnd = skipWhitespace(gap, position);
     const lineBreaks = [...gap.slice(position, whitespaceEnd).matchAll(/\r\n|\r|\n/g)];
-    if (lineBreaks.length > 0 || (whitespaceEnd === gap.length && isBeforeClosing)) sameLineEnd ??= position;
+    if (lineBreaks.length > 0 || (whitespaceEnd === gap.length && isBeforeClosing)) {
+      sameLineEnd ??= position + (lineBreaks[0]?.index ?? 0);
+    }
     if (lineBreaks.length > 1) detachedEnd = position + (lineBreaks.at(-1) as RegExpExecArray).index;
     if (whitespaceEnd === gap.length) break;
     position = findCommentEnd(gap, whitespaceEnd) as number;
