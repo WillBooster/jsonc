@@ -194,7 +194,7 @@ test.each<[string, string, (document: JsoncDocument) => void, string]>([
   ],
   [
     'follows the indentation of elements instead of their comments',
-    '[\n  1,\n// a\n  2, 3\n]',
+    '[\n  1,\n// a\n  /* a\n a */ 2, 3\n]',
     (d) => {
       d.set(2, 4);
       d.setIn([], [1, 5, 2, 4]);

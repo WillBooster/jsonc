@@ -18,12 +18,14 @@ interface Chunk {
   detached: string;
   /** Whitespace and comments right before the entry. Starts with the line break if the entry starts a line. */
   before: string;
+  /** Whitespace that puts another entry where this one is: the start of its line, or else the space before it. */
+  place: string;
   beforeComma: string;
   /** Comments that follow in the same line, after the comma if there is one. */
   after: string;
 }
 
-const EMPTY_CHUNK: Chunk = { detached: '', before: '', beforeComma: '', after: '' };
+const EMPTY_CHUNK: Chunk = { detached: '', before: '', place: '', beforeComma: '', after: '' };
 
 interface Layout {
   /** Comments in the line of the opening bracket, if no entry follows in that line. */
@@ -181,7 +183,7 @@ export class Editor {
     valueIndent: string | undefined,
     moved = EMPTY_CHUNK
   ): Piece {
-    const place = getPlace(neighbor.before);
+    const { place } = neighbor;
     const ownIndent = startsWithLineBreak(place) ? place.replace(/^[\r\n]+/, '') : undefined;
     const { after, beforeComma } = moved;
     let before = takesPlace || ownIndent !== undefined ? place : getSpace(this.#format);
@@ -239,8 +241,8 @@ export class Editor {
 
     // An entry within a line takes over the start of the line if that is deleted.
     const lineStart = deleted.findLast((chunk) => startsWithLineBreak(chunk.before));
-    if (lineStart) return kept + getPlace(lineStart.before) + before.trimStart();
-    if (isFirst) return getLeadingWhitespace((chunks[0] as Chunk).before) + before.trimStart();
+    if (lineStart) return kept + lineStart.place + before.trimStart();
+    if (isFirst) return (chunks[0] as Chunk).place + before.trimStart();
     // The first entry has no space before it if it follows the opening bracket.
     return index === 0 ? getSpace(this.#format) + before.trimStart() : before;
   }
@@ -277,10 +279,10 @@ export class Editor {
     let gapStart = node.offset + 1;
     let previous: Chunk | undefined;
     for (const { comma, offset, value } of node.entries) {
-      const { detached, before, sameLine } = splitGap(this.#text.slice(gapStart, offset), false);
+      const { sameLine, ...gap } = splitGap(this.#text.slice(gapStart, offset), false);
       if (previous) previous.after = sameLine;
       else layout.header = sameLine;
-      previous = { detached, before, beforeComma: this.#text.slice(value.end, comma ?? value.end), after: '' };
+      previous = { ...gap, beforeComma: this.#text.slice(value.end, comma ?? value.end), after: '' };
       layout.chunks.push(previous);
       gapStart = comma === undefined ? value.end : comma + 1;
     }
@@ -302,11 +304,15 @@ export class Editor {
 
 /**
  * Splits whitespace and comments into those in the line of what precedes the gap, unless an entry follows in
- * that line, the part up to the last blank line, and the rest.
+ * that line, the part up to the last blank line, and the rest with its `place`.
  */
-function splitGap(gap: string, isBeforeClosing: boolean): { sameLine: string; detached: string; before: string } {
+function splitGap(
+  gap: string,
+  isBeforeClosing: boolean
+): { sameLine: string } & Pick<Chunk, 'detached' | 'before' | 'place'> {
   let sameLineEnd: number | undefined;
   let detachedEnd = 0;
+  let place = getLeadingWhitespace(gap);
   let position = 0;
   for (;;) {
     const whitespaceEnd = skipWhitespace(gap, position);
@@ -314,7 +320,12 @@ function splitGap(gap: string, isBeforeClosing: boolean): { sameLine: string; de
     if (lineBreaks.length > 0 || (whitespaceEnd === gap.length && isBeforeClosing)) {
       sameLineEnd ??= position + (lineBreaks[0]?.index ?? 0);
     }
-    if (lineBreaks.length > 1) detachedEnd = position + (lineBreaks.at(-1) as RegExpExecArray).index;
+    const lastLineBreak = lineBreaks.at(-1);
+    if (lastLineBreak) {
+      const lineEnd = position + lastLineBreak.index;
+      if (lineBreaks.length > 1) detachedEnd = lineEnd;
+      place = gap.slice(lineEnd, whitespaceEnd);
+    }
     if (whitespaceEnd === gap.length) break;
     position = findCommentEnd(gap, whitespaceEnd) as number;
   }
@@ -324,6 +335,7 @@ function splitGap(gap: string, isBeforeClosing: boolean): { sameLine: string; de
     sameLine: gap.slice(0, sameLineEnd),
     detached: gap.slice(sameLineEnd, detachedEnd),
     before: gap.slice(detachedEnd),
+    place,
   };
 }
 
@@ -349,11 +361,6 @@ function endsWithLineComment(comments: string): boolean {
 
 function startsWithLineBreak(text: string): boolean {
   return hasLineBreak(getLeadingWhitespace(text));
-}
-
-/** Returns the whitespace that puts an entry where `before` puts one, which is that before the comments in the same line. */
-function getPlace(before: string): string {
-  return /(?:\r\n|\r|\n)[\t ]*$/.exec(before)?.[0] ?? getLeadingWhitespace(before);
 }
 
 function getLeadingWhitespace(text: string): string {
