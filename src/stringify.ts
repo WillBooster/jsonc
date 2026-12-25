@@ -104,13 +104,17 @@ class Writer {
 }
 
 /** Assigns the comments to the entries that `texts` has by their keys or indices. */
+// code-gauge-allow functionCognitiveComplexity -- both kinds of comments follow the same survivors.
 function placeComments(
   { entries, head, parsed, tail }: ContainerComments,
   texts: ReadonlyMap<unknown, string>,
   elements: readonly unknown[] | undefined
 ): Content {
-  const indices = elements && matchElements(parsed, elements);
+  const current = elements?.map((element) => getIdentity(element));
+  const indices = current && matchElements(parsed, current);
+  const endIndices = current && matchEnds(parsed, current);
   const commentsByPlace = new Map<unknown, EntryComments>();
+  const detachedByPlace = new Map<unknown, readonly string[]>();
   // Detached comments of deleted entries go behind the last entry before them that is still there, or else to the top.
   const detachedByPreviousPlace = new Map<unknown, string[]>();
   const newHead = [...head];
@@ -118,10 +122,13 @@ function placeComments(
   for (const [i, key] of parsed.entries()) {
     const comments = entries.get(indices ? i : key);
     const place = indices ? indices.get(i) : key;
-    if (texts.has(place)) {
-      if (comments) commentsByPlace.set(place, comments);
+    if (comments && texts.has(place)) commentsByPlace.set(place, comments);
+    // Detached comments do not belong to the element, so that it may be any of several equal ones.
+    const position = place ?? endIndices?.get(i);
+    if (texts.has(position)) {
+      if (comments) detachedByPlace.set(position, comments.detached);
       orphans = [];
-      detachedByPreviousPlace.set(place, orphans);
+      detachedByPreviousPlace.set(position, orphans);
     } else if (comments) {
       pushAll(orphans, comments.detached);
     }
@@ -129,10 +136,9 @@ function placeComments(
 
   let carried: readonly string[] = [];
   const written = Array.from(texts, ([place, text]): Entry => {
-    const comments = commentsByPlace.get(place);
-    const detached = [...carried, ...(comments?.detached ?? [])];
+    const detached = [...carried, ...(detachedByPlace.get(place) ?? [])];
     carried = detachedByPreviousPlace.get(place) ?? [];
-    return { comments, detached, text };
+    return { comments: commentsByPlace.get(place), detached, text };
   });
   return { head: newHead, entries: written, tail: [...carried, ...tail] };
 }
@@ -141,9 +147,8 @@ function placeComments(
  * Maps the indices of parsed elements to the current ones. In a changed array, only elements that are and were unique
  * have any, since nothing tells which of several equal ones the comments belong to.
  */
-function matchElements(parsed: readonly unknown[], elements: readonly unknown[]): Map<number, number> {
+function matchElements(parsed: readonly unknown[], current: readonly unknown[]): Map<number, number> {
   if (parsed.length === 0) return new Map();
-  const current = elements.map((element) => getIdentity(element));
   if (parsed.length === current.length && parsed.every((element, i) => element === current[i])) {
     return new Map(parsed.map((_, i) => [i, i]));
   }
@@ -153,6 +158,18 @@ function matchElements(parsed: readonly unknown[], elements: readonly unknown[])
     const [currentIndex, ...currentOthers] = currentIndices.get(element) ?? [];
     if (index === undefined || currentIndex === undefined || others.length + currentOthers.length > 0) continue;
     result.set(index, currentIndex);
+  }
+  return result;
+}
+
+/** Maps the indices of the elements before the first change and behind the last one. */
+function matchEnds(parsed: readonly unknown[], current: readonly unknown[]): Map<number, number> {
+  const result = new Map<number, number>();
+  const shorterLength = Math.min(parsed.length, current.length);
+  let prefix = 0;
+  for (; prefix < shorterLength && parsed[prefix] === current[prefix]; prefix++) result.set(prefix, prefix);
+  for (let i = 1; i <= shorterLength - prefix && parsed.at(-i) === current.at(-i); i++) {
+    result.set(parsed.length - i, current.length - i);
   }
   return result;
 }

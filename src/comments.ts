@@ -40,6 +40,7 @@ export function getIdentity(element: unknown): unknown {
   return isObject(element) ? (identities.get(element) ?? element) : element;
 }
 
+// code-gauge-allow functionCognitiveComplexity -- a container can lack its value for several reasons.
 export function attachComments(text: string, root: unknown, commented: readonly CommentedContainer[]): void {
   const values = new Map<CommentedContainer, unknown>();
   let overridden: ReadonlySet<number> | undefined;

@@ -41,7 +41,7 @@ export interface CommentedContainer {
   place: number;
   /** Comments behind the opening bracket in its line. */
   header: string[];
-  /** Lines above the first entry that a blank line separates from it. An empty string is a blank line. */
+  /** Lines above the first entry that a blank line separates from it, or all lines if there is no entry. An empty string is a blank line. */
   head: string[];
   /** The keys are indices of elements, or offsets of the keys of properties. */
   entries: Map<number, EntryComments>;
@@ -240,7 +240,10 @@ class Scanner {
     pushAll(comments, trivia.comments);
 
     if (comments.length === 0) return;
-    if (isLast) {
+    if (isLast && previousPlace === undefined) {
+      // They stay above entries that are added later.
+      pushAll(this.#getContainer(this.#depth).head, [...toLines(comments), '']);
+    } else if (isLast) {
       pushAll(this.#getContainer(this.#depth).tail, toLines(comments));
     } else {
       const isProperty = this.#openings[this.#depth] === OPENING_BRACE;

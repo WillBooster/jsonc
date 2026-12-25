@@ -115,8 +115,9 @@ and nesting deeper than 1000 levels throws `RangeError`.
   while objects and arrays inside it keep theirs.
 - When you change an object or array in place, each comment stays with its key or element, and is not written if that is
   gone.
-- Comments with a blank line below them belong to the object or array around them. They stay at its top, or behind the
-  entry above them. If that is gone, they move up behind the one before it.
+- Comments with a blank line below them belong to the object or array around them. Those above the first entry stay at
+  the top, as do all in an empty object or array. Others stay above the entry below them, or if that is gone, behind the
+  nearest entry above that is still there, or else at the top.
 - The comments of a property stay when its value changes. An element that you replace loses its comments.
 - Once an array has changed, equal strings, numbers, booleans, or `null`s in it lose their comments, since nothing tells
   which of them each comment belongs to.
