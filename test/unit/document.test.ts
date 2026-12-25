@@ -208,6 +208,17 @@ test.each<[string, string, (document: JsoncDocument) => void, string]>([
     (d) => d.setIn([], ['d', 'e', 'c']),
     '[\n  "d",\n  "e",\n  "c" // c\n]',
   ],
+  [
+    'keeps comments between a deleted element and its comma in a later line',
+    '[\n  0 // 0\n\n  // Group\n\n  , 1 // 1\n  // 2\n  , 2, 3\n  // End\n  ,]',
+    (d) => {
+      d.delete(3);
+      d.delete(1);
+      d.delete(0);
+    },
+    '[\n\n  // Group\n\n  // 2\n  2,\n  // End\n]',
+  ],
+  ['deletes the line of a leading comma', '[\n  1\n  , 2\n  , 3\n]', (d) => d.delete(2), '[\n  1\n  , 2\n]'],
   ['ignores spaces at the end of lines', '[\n  1, \n  2 \n]', (d) => d.set(2, 3), '[\n  1, \n  2, \n  3\n]'],
   [
     'keeps a detached comment above the property that replaces the one below it',

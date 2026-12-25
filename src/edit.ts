@@ -20,12 +20,15 @@ interface Chunk {
   before: string;
   /** Whitespace that puts another entry where this one is: the start of its line, or else the space before it. */
   place: string;
+  /** Comments that follow in the same line, before the comma. */
   beforeComma: string;
+  /** What else precedes the comma. Its comments stay when the entry is deleted. */
+  loose: string;
   /** Comments that follow in the same line, after the comma if there is one. */
   after: string;
 }
 
-const EMPTY_CHUNK: Chunk = { detached: '', before: '', place: '', beforeComma: '', after: '' };
+const EMPTY_CHUNK: Chunk = { detached: '', before: '', place: '', beforeComma: '', loose: '', after: '' };
 
 interface Layout {
   /** Comments in the line of the opening bracket, if no entry follows in that line. */
@@ -35,7 +38,7 @@ interface Layout {
   tail: string;
 }
 
-type Piece = Pick<Chunk, 'before' | 'beforeComma' | 'after'> & { body: string };
+type Piece = Pick<Chunk, 'before' | 'beforeComma' | 'loose' | 'after'> & { body: string };
 
 /** Creates the texts that replace nodes of one version of a document. */
 export class Editor {
@@ -153,7 +156,8 @@ export class Editor {
         const neighbor = (chunks[nextIndex] ?? chunks.at(-1)) as Chunk;
         const isReplacing = nextIndex < chunks.length && !keptIndices.has(nextIndex);
         const moved = item.index === undefined ? undefined : chunks[item.index];
-        pieces.push(this.#createPiece(item, neighbor, isFirst || isReplacing, valueIndent, moved));
+        const piece = this.#createPiece(item, neighbor, isFirst || isReplacing, valueIndent, moved);
+        pieces.push(isReplacing ? { ...piece, loose: neighbor.loose } : piece);
         if (isReplacing) nextIndex++;
       } else {
         const before = this.#closeGap(chunks, nextIndex, item.index, isFirst);
@@ -163,7 +167,9 @@ export class Editor {
     }
 
     const kept = joinDetached(chunks.slice(nextIndex));
-    const newTail = (startsWithLineBreak(tail) || kept.trim() === '' ? kept.trimEnd() : kept) + tail;
+    const separator =
+      startsWithLineBreak(tail) || kept.trim() === '' ? '' : this.#format.lineBreak + this.#getLineIndent(node.offset);
+    const newTail = kept.trimEnd() + separator + tail;
     const [opening, closing] = getBrackets(node);
     if (pieces.length === 0 && (header + newTail).trim() === '') return opening + closing;
     return opening + this.#join(node, header, pieces, newTail, lastEntry.comma !== undefined) + closing;
@@ -196,7 +202,7 @@ export class Editor {
       neighbor.detached = '';
     }
     const body = this.#stringifyItem(item, valueIndent === undefined ? undefined : (ownIndent ?? valueIndent));
-    return { before, body, beforeComma, after };
+    return { before, body, beforeComma, loose: '', after };
   }
 
   /** Writes a container without entries. Its comments stay above the new entries. */
@@ -240,8 +246,8 @@ export class Editor {
     }
 
     // An entry within a line takes over the start of the line if that is deleted.
-    const lineStart = deleted.findLast((chunk) => startsWithLineBreak(chunk.before));
-    if (lineStart) return kept + lineStart.place + before.trimStart();
+    const lineStart = deleted.map((chunk) => splitLoose(chunk).place).findLast(startsWithLineBreak);
+    if (lineStart !== undefined) return kept + lineStart + before.trimStart();
     if (isFirst) return (chunks[0] as Chunk).place + before.trimStart();
     // The first entry has no space before it if it follows the opening bracket.
     return index === 0 ? getSpace(this.#format) + before.trimStart() : before;
@@ -256,14 +262,16 @@ export class Editor {
   ): string {
     let output = header;
     let previousComments = header;
-    for (const [i, { after, before, beforeComma, body }] of pieces.entries()) {
+    for (const [i, { after, before, beforeComma, body, loose }] of pieces.entries()) {
       const next = pieces[i + 1];
       // A comment between the comma and an entry in the same line would belong to that entry.
       const isCommaLast =
         next !== undefined && after.trim() !== '' && !startsWithLineBreak(next.before) && !endsWithLineComment(after);
       const comma = next !== undefined || hasTrailingComma ? ',' : '';
       output += this.#breakAfterLineComment(previousComments, before, node, this.#format.indentUnit);
-      output += body + beforeComma + (isCommaLast ? after + comma : comma + after);
+      const isLooseLast = comma === '' && after === '' && startsWithLineBreak(tail);
+      output +=
+        body + beforeComma + (isLooseLast ? loose.trimEnd() : loose) + (isCommaLast ? after + comma : comma + after);
       previousComments = after;
     }
     return output + this.#breakAfterLineComment(previousComments, tail, node, '');
@@ -282,7 +290,9 @@ export class Editor {
       const { sameLine, ...gap } = splitGap(this.#text.slice(gapStart, offset), false);
       if (previous) previous.after = sameLine;
       else layout.header = sameLine;
-      previous = { ...gap, beforeComma: this.#text.slice(value.end, comma ?? value.end), after: '' };
+      const trailing = this.#text.slice(value.end, comma ?? value.end);
+      const { sameLine: beforeComma } = splitGap(trailing, true);
+      previous = { ...gap, beforeComma, loose: trailing.slice(beforeComma.length), after: '' };
       layout.chunks.push(previous);
       gapStart = comma === undefined ? value.end : comma + 1;
     }
@@ -343,9 +353,16 @@ function getBrackets(node: ContainerNode): readonly [opening: string, closing: s
   return node.kind === 'array' ? ['[', ']'] : ['{', '}'];
 }
 
+/** Returns the comments that remain before the comma of a deleted entry, and the place for the next entry. */
+function splitLoose({ loose, place }: Chunk): Pick<Chunk, 'detached' | 'place'> {
+  if (loose.trim() === '') return { detached: '', place };
+  const { before, detached, place: loosePlace } = splitGap(loose, true);
+  return { detached: detached + before.trimEnd(), place: loosePlace };
+}
+
 /** Joins what remains of deleted entries: their detached comments, or else one of their blank lines. */
 function joinDetached(chunks: readonly Chunk[]): string {
-  const texts = chunks.map(({ detached }) => detached);
+  const texts = chunks.flatMap((chunk) => [chunk.detached, splitLoose(chunk).detached]);
   return texts.filter((text) => text.trim() !== '').join('') || (texts.find((text) => text !== '') ?? '');
 }
 
