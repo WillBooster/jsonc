@@ -1,6 +1,7 @@
 import { groupIndices } from './align.js';
 import type { ContainerComments } from './comments.js';
 import { getComments, getTextComments } from './comments.js';
+import { assertFinite } from './format.js';
 import type { EntryComments } from './scan.js';
 import { MAX_DEPTH, pushAll } from './text.js';
 
@@ -24,8 +25,7 @@ interface Entry {
  * @throws {RangeError} if the value is nested more than 1000 levels deep, or if the indentation is invalid.
  */
 export function stringify(value: unknown, options?: StringifyOptions): string {
-  const indentUnit = readIndent(options?.indent ?? 2);
-  const text = new Writer(indentUnit, findCommented(value)).write(value, '');
+  const text = new Writer(readIndent(options?.indent ?? 2)).write(value);
   if (text === undefined) throw new TypeError(`Cannot write a value of type ${typeof value} in JSON.`);
   const comments = isObject(value) ? getTextComments(value) : undefined;
   if (!comments) return text;
@@ -33,61 +33,51 @@ export function stringify(value: unknown, options?: StringifyOptions): string {
   return writeLines([{ comments: entry, detached: entry?.detached ?? [], text }], comments.tail, '').join('\n');
 }
 
-/**
- * Returns the arrays and objects that have comments anywhere in them.
- *
- * @throws {TypeError} if a number is not finite.
- * @throws {RangeError} if the value is nested too deeply.
- */
-// code-gauge-allow functionCognitiveComplexity -- one traversal does all checks, since each costs time for large values.
-export function findCommented(value: unknown): Set<unknown> {
-  const commented = new Set<unknown>();
-  const visit = (current: unknown, depth: number): boolean => {
-    if (typeof current === 'number' && !Number.isFinite(current)) {
-      throw new TypeError(`Cannot write ${current} in JSON.`);
-    }
-    if (!isObject(current)) return false;
-    if (depth > MAX_DEPTH) throw new RangeError(`The value is nested more than ${MAX_DEPTH} levels deep.`);
-    if (hasToJson(current)) {
-      visit(current.toJSON(''), depth);
-      return false;
-    }
-
-    let hasComments = getComments(current) !== undefined;
-    for (const child of Array.isArray(current) ? (current as unknown[]) : Object.values(current)) {
-      if (visit(child, depth + 1)) hasComments = true;
-    }
-    if (hasComments) commented.add(current);
-    return hasComments;
-  };
-  visit(value, 1);
-  return commented;
-}
-
 class Writer {
   readonly #indentUnit: string;
-  readonly #commented: ReadonlySet<unknown>;
+  /** The arrays and objects that `JSON.stringify` cannot write, because of comments or a `toJSON` method in them. */
+  readonly #special = new Set<object>();
 
-  constructor(indentUnit: string, commented: ReadonlySet<unknown>) {
+  constructor(indentUnit: string) {
     this.#indentUnit = indentUnit;
-    this.#commented = commented;
   }
 
-  /** Returns undefined for a value that has no JSON, as `JSON.stringify` does. */
-  write(value: unknown, indent: string): string | undefined {
-    if (this.#commented.has(value)) return this.#writeContainer(value as object, indent);
-    if (!isObject(value)) return JSON.stringify(value) as string | undefined;
-    const text = JSON.stringify(value, undefined, this.#indentUnit) as string | undefined;
+  /**
+   * Returns undefined for a value that has no JSON, as `JSON.stringify` does.
+   *
+   * @param isInspected Whether `#inspect` has seen the value.
+   */
+  write(value: unknown, key = '', indent = '', depth = 1, isInspected = false): string | undefined {
+    const hasOwnFormat = hasToJson(value);
+    const resolved = hasOwnFormat ? value.toJSON(key) : value;
+    if (typeof resolved === 'number') assertFinite(resolved);
+    if (!isObject(resolved)) return JSON.stringify(resolved) as string | undefined;
+
+    if (hasOwnFormat || !isInspected) this.#inspect(resolved, depth);
+    if (this.#special.has(resolved)) return this.#writeContainer(resolved, indent, depth);
+    const text = JSON.stringify(resolved, undefined, this.#indentUnit);
     // Line breaks in strings are escaped.
-    return indent === '' ? text : text?.replaceAll('\n', `\n${indent}`);
+    return indent === '' ? text : text.replaceAll('\n', `\n${indent}`);
   }
 
-  #writeContainer(value: object, indent: string): string {
+  /** Checks the value and finds the special ones in it. What `toJSON` returns is not known yet. */
+  #inspect(value: object, depth: number): boolean {
+    if (depth > MAX_DEPTH) throw new RangeError(`The value is nested more than ${MAX_DEPTH} levels deep.`);
+    let isSpecial = getComments(value) !== undefined || hasToJson(value);
+    for (const child of Array.isArray(value) ? (value as unknown[]) : Object.values(value)) {
+      if (typeof child === 'number') assertFinite(child);
+      else if (hasToJson(child) || (isObject(child) && this.#inspect(child, depth + 1))) isSpecial = true;
+    }
+    if (isSpecial) this.#special.add(value);
+    return isSpecial;
+  }
+
+  #writeContainer(value: object, indent: string, depth: number): string {
     const innerIndent = indent + this.#indentUnit;
     const isArray = Array.isArray(value);
     const texts = new Map<unknown, string>();
     for (const [key, child] of isArray ? (value as unknown[]).entries() : Object.entries(value)) {
-      const text = this.write(child, innerIndent);
+      const text = this.write(child, String(key), innerIndent, depth + 1, true);
       if (isArray) texts.set(key, text ?? 'null');
       else if (text !== undefined) texts.set(key, `${JSON.stringify(key)}: ${text}`);
     }
@@ -186,8 +176,8 @@ function readIndent(indent: number | string): string {
   return unit;
 }
 
-function hasToJson(value: object): value is { toJSON: (key: string) => unknown } {
-  return typeof (value as { toJSON?: unknown }).toJSON === 'function';
+function hasToJson(value: unknown): value is { toJSON: (key: string) => unknown } {
+  return (isObject(value) || typeof value === 'bigint') && typeof (value as { toJSON?: unknown }).toJSON === 'function';
 }
 
 function isObject(value: unknown): value is object {

@@ -56,8 +56,9 @@ test(
     const text = `[${'{"a":1,"b":[1,2]},\n'.repeat(20_000)}]`;
     const document = parseDocument(text);
     const parseTime = measure(() => parseDocument(text));
+    let value = 1;
     const editTime = measure(() => {
-      for (let i = 0; i < 20; i++) document.setIn([i * 100, 'a'], i);
+      for (let i = 0; i < 20; i++) document.setIn([i * 100, 'a'], ++value);
     });
     expect(editTime).toBeLessThan(parseTime * 10);
   },

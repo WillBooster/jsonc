@@ -28,7 +28,7 @@ export function getTextComments(value: object): ContainerComments | undefined {
 export function attachComments(text: string, root: unknown, commented: readonly CommentedContainer[]): void {
   const values = new Map<CommentedContainer, unknown>();
   for (const container of commented) {
-    const { isObject, parent, place } = container;
+    const { isObject, keyCount, parent, place } = container;
     if (!parent) {
       values.set(container, [root]);
       if (isContainer(root)) textComments.set(root, convert(text, container, [root]));
@@ -36,9 +36,9 @@ export function attachComments(text: string, root: unknown, commented: readonly 
     }
     const parentValue = values.get(parent) as Record<string | number, unknown> | undefined;
     const value = parentValue?.[parent.isObject ? readKey(text, place) : place];
-    // The value differs from what the text has at this place if the same key follows again.
-    if (!isContainer(value) || Array.isArray(value) === isObject) continue;
-    values.set(container, value);
+    if (!isContainer(value)) continue;
+    // With duplicate keys, the text at a place may be that of an overridden value, whose comments must not move to others.
+    if (!isObject || Object.keys(value).length === keyCount) values.set(container, value);
     const { entries, header, tail } = container;
     if (header.length + entries.size + tail.length > 0) containerComments.set(value, convert(text, container, value));
   }

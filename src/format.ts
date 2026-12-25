@@ -113,6 +113,11 @@ export function stringifyProperty(key: string, value: JsonValue, format: Format,
   return `${JSON.stringify(key)}:${getSpace(format)}${stringify(value, format, indent)}`;
 }
 
+/** @throws {TypeError} if the number has no JSON. `JSON.stringify` would write `null` instead. */
+export function assertFinite(value: number): void {
+  if (!Number.isFinite(value)) throw new TypeError(`Cannot write ${value} in JSON.`);
+}
+
 export function getSpace(format: Format): string {
   return format.isSpaced ? ' ' : '';
 }

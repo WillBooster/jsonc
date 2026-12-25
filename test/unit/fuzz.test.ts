@@ -217,12 +217,12 @@ function change(random: Random, value: unknown): unknown {
   return Object.fromEntries(entries.map(([key, child]) => [key, random.pick([child, change(random, child)])]));
 }
 
-/** Writes the value with random whitespace, comments, trailing commas, and duplicate keys. */
-function writeValue(random: Random, value: unknown, createComment = (): string => 'c'): string {
+/** Writes the value with random whitespace, comments, trailing commas, and duplicate keys unless comments are given. */
+function writeValue(random: Random, value: unknown, createComment?: () => string): string {
   const lineBreak = random.pick(LINE_BREAKS);
   const gap = (): string => {
     if (random.pick([true, false])) return '';
-    const comment = createComment();
+    const comment = createComment?.() ?? 'c';
     const parts = [`/* ${comment} */`, `// ${comment}${lineBreak}`, `/* ${comment}${lineBreak} */`];
     const spaces = [' ', lineBreak, `${lineBreak}  `, '\t'];
     return random.text(spaces, 2) + random.pick(['', ...parts]) + random.text(spaces, 2);
@@ -234,7 +234,8 @@ function writeValue(random: Random, value: unknown, createComment = (): string =
     const entries = isArray
       ? child.map((element) => write(element))
       : Object.entries(child).map(([key, element]) => `${gap()}${JSON.stringify(key)}${gap()}:${write(element)}`);
-    if (!isArray && random.integer(4) === 0) entries.unshift(...entries.slice(0, 1));
+    // Comments in overridden values are lost.
+    if (!isArray && !createComment && random.integer(4) === 0) entries.unshift(...entries.slice(0, 1));
     const content = entries.join(',') + (entries.length > 0 && random.pick([true, false]) ? `,${gap()}` : gap());
     return isArray ? `[${content}]` : `{${content}}`;
   };

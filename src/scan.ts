@@ -35,6 +35,8 @@ export interface EntryComments {
 export interface CommentedContainer {
   isObject: boolean;
   parent: CommentedContainer | undefined;
+  /** The number of keys of an object, where duplicates count too. */
+  keyCount: number;
   /** The place in the parent, as in `entries`. */
   place: number;
   /** Comments behind the opening bracket in its line. */
@@ -97,6 +99,7 @@ class Scanner {
   readonly #openings: number[] = [OPENING_BRACKET];
   readonly #indices: number[] = [0];
   readonly #keyOffsets: number[] = [0];
+  readonly #keyCounts: number[] = [0];
   readonly #commentedByDepth: (CommentedContainer | undefined)[] = [undefined];
   #depth = 0;
   #expectsKey = false;
@@ -120,8 +123,11 @@ class Scanner {
       const code = text.codePointAt(position) as number;
       switch (code) {
         case QUOTE: {
-          if (this.#expectsKey) this.#keyOffsets[this.#depth] = position;
-          this.#expectsKey = false;
+          if (this.#expectsKey) {
+            this.#keyOffsets[this.#depth] = position;
+            (this.#keyCounts[this.#depth] as number)++;
+            this.#expectsKey = false;
+          }
           position = findStringEnd(text, position);
           if (position === -1) return undefined;
           continue;
@@ -131,6 +137,7 @@ class Scanner {
           if (++this.#depth > MAX_DEPTH) return undefined;
           this.#openings[this.#depth] = code;
           this.#indices[this.#depth] = 0;
+          this.#keyCounts[this.#depth] = 0;
           this.#commentedByDepth[this.#depth] = undefined;
           this.#expectsKey = true;
           break;
@@ -138,6 +145,8 @@ class Scanner {
         case CLOSING_BRACE:
         case CLOSING_BRACKET: {
           if (position !== gapEnd) this.#dropTrailingComma(position);
+          const container = this.#commentedByDepth[this.#depth];
+          if (container) container.keyCount = this.#keyCounts[this.#depth] as number;
           if (--this.#depth < 0) return undefined;
           break;
         }
@@ -309,6 +318,7 @@ class Scanner {
     const container: CommentedContainer = {
       isObject: this.#openings[depth] === OPENING_BRACE,
       parent: depth > 0 ? this.#getContainer(depth - 1) : undefined,
+      keyCount: 0,
       place: depth > 0 ? this.#getPlace(depth - 1) : 0,
       header: [],
       entries: new Map(),

@@ -1,8 +1,8 @@
 import { Editor } from './edit.js';
 import { JsoncParseError } from './error.js';
 import type { JsonValue } from './format.js';
+import { assertFinite } from './format.js';
 import { parse } from './parse.js';
-import { findCommented } from './stringify.js';
 import { findComments, isBlank, isLineBreak } from './text.js';
 import type { Node, ParseOptions } from './tree.js';
 import { parseTree, shift } from './tree.js';
@@ -225,8 +225,10 @@ function createAlongPath(path: JsoncPath, value: JsonValue): JsonValue {
 }
 
 function toJsonValue(value: unknown): JsonValue {
-  findCommented(value);
-  const json = JSON.stringify(value) as string | undefined;
+  const json = JSON.stringify(value, (_, nested: unknown) => {
+    if (typeof nested === 'number') assertFinite(nested);
+    return nested;
+  }) as string | undefined;
   if (json === undefined) throw new TypeError(`Cannot write a value of type ${typeof value} in JSON.`);
   return JSON.parse(json) as JsonValue;
 }
