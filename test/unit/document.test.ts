@@ -174,20 +174,22 @@ test.each<[string, string, (document: JsoncDocument) => void, string]>([
     '[\n  { "n": "b", /* b */ "v": 3 },\n  {\n    "n": "c"\n  },\n  {\n    "n": "d"\n  }\n]',
   ],
   [
-    'does not take common values for the identity of an element',
-    '[\n  { "n": "a", /* a */ "v": 1 },\n  { "n": "b", /* b */ "v": 1 },\n  { "n": "c", /* c */ "v": 1 }\n]',
+    'does not take shared values for the identity of an element',
+    '[\n  { "n": "a", /* a */ "off": true },\n  { "n": "b" /* b */ },\n  { "n": "c", /* c */ "v": 1 }\n]',
     (d) => {
       d.setIn(
         [],
         [
-          { n: 'c', v: 1, w: 1 },
-          { n: 'd', v: 1 },
-          { n: 'a', v: 1, w: 1 },
+          { n: 'c', v: 2 },
+          { n: 'b', v: 1 },
+          { n: 'd', off: true },
+          { n: 'e', off: false },
         ]
       );
-      d.delete(1);
+      d.delete(3);
+      d.delete(2);
     },
-    '[\n  { "n": "c", /* c */ "v": 1, "w": 1 },\n  { "n": "a", /* a */ "v": 1, "w": 1 }\n]',
+    '[\n  { "n": "c", /* c */ "v": 2 },\n  { "n": "b" /* b */, "v": 1 }\n]',
   ],
   [
     'keeps the line of the second element when it becomes the first',

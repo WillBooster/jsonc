@@ -101,10 +101,10 @@ changes nothing:
 - New properties go behind the property that they follow in the new object, and `set` with a new key appends. To prepend
   one, pass it first: `document.setIn([], { $schema, ...(document.toJS() as object) })`. Existing properties keep their order.
   JavaScript objects list integer keys first, so other keys cannot be prepended to those.
-- Elements that an array keeps stay as they are, and move along with their comments if their order changes. The same
-  applies to an array or object that changes but shares values with an old one that no other element has, except that
-  the changes are written. In arrays with a million pairs of equal elements or more, comments of equal elements may be
-  lost or swapped.
+- Elements that an array keeps stay as they are, and move along with their comments if their order changes. In arrays
+  with a million pairs of equal elements or more, comments of equal elements may be lost or swapped.
+- Changed objects in an array are found by the first property, such as a name, that has different strings or numbers in
+  all objects of the array, before and after the change. They keep their comments too.
 - Between those, if as many elements are added as removed, the new ones replace the old ones in place. Otherwise, the old
   ones are deleted and the new ones inserted.
 - New text follows the indentation, line breaks, and spacing of the document.
