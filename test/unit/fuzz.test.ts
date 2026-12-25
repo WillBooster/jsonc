@@ -159,6 +159,7 @@ test(
 function expectOwnComments(random: Random, result: string, values: readonly number[], text: string): void {
   const document = parseDocument(result);
   const message = JSON.stringify({ text, result });
+  expect(document.toJS(), message).toEqual(values);
   for (let remaining = values; ;) {
     const comments = document.getComments().map((comment) => comment.text);
     const expected = remaining.flatMap((id) => comments.filter((comment) => comment.includes(`<${id}>`)));

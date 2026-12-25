@@ -119,6 +119,7 @@ value each time.
 - Comments with a blank line below them belong to the object or array around them. Those above the first entry stay at
   the top, as do all in an empty object or array. Others stay above the entry below them, or if that is gone, behind the
   nearest entry above that is still there, or else at the top.
+- Integer keys such as `"10"` come first in ascending order, as in every JavaScript object, and comments follow that order.
 - The comments of a property stay when its value changes. An element that you replace loses its comments.
 - Once an array has changed, equal strings, numbers, booleans, or `null`s in it lose their comments, since nothing tells
   which of them each comment belongs to.
