@@ -6,8 +6,9 @@
 [![semantic-release](https://img.shields.io/badge/%20%20%F0%9F%93%A6%F0%9F%9A%80-semantic--release-e10079.svg)](https://github.com/semantic-release/semantic-release)
 [![wbfy](https://img.shields.io/badge/wbfy-22.14.3-1e90ff.svg)](https://github.com/WillBooster/shared/tree/main/packages/wbfy)
 
-Zero-dependency parser and editor for JSONC (JSON with comments and trailing commas) written in TypeScript. Its edits keep
-comments and formatting. It runs in Node.js, Bun, browsers, and Cloudflare Workers.
+Zero-dependency parser, stringifier, and editor for JSONC (JSON with comments and trailing commas) written in TypeScript.
+Comments survive `parse` and `stringify`, and edits of a document keep the formatting too. It runs in Node.js, Bun,
+browsers, and Cloudflare Workers.
 
 [jsonc-parser](https://github.com/microsoft/node-jsonc-parser) by Microsoft, which Visual Studio Code uses, is the
 established JSONC library for JavaScript, and we are grateful to its authors and contributors. It covers more than this
@@ -27,8 +28,6 @@ This package maintains only what WillBooster uses:
 - Parsing takes time linear in the length of the text, and arrays and objects may be nested up to 1000 levels deep.
 - There are no runtime dependencies.
 
-To write a value without comments, use `JSON.stringify`.
-
 ## Usage
 
 ```sh
@@ -36,10 +35,25 @@ npm install @willbooster/jsonc
 ```
 
 ```ts
-import { JsoncParseError, parse, parseDocument } from '@willbooster/jsonc';
+import { JsoncParseError, parse, parseDocument, stringify } from '@willbooster/jsonc';
 
 parse('{ "a": [1, 2,], /* b */ }');
 // { a: [1, 2] }
+
+const config = parse(`{
+  // Why strict
+  "strict": true, "lib": ["dom"] // needed by a
+}`) as { strict: boolean; lib: string[] };
+config.lib.push('es2023');
+stringify(config);
+// {
+//   // Why strict
+//   "strict": true,
+//   "lib": [
+//     "dom",
+//     "es2023"
+//   ] // needed by a
+// }
 
 const document = parseDocument(`{
   // Why strict
@@ -79,6 +93,38 @@ Returns the value as `unknown`. Validate it before you use it.
 - Malformed text, text without a value, and too deep nesting throw `JsoncParseError`. Its `offset` starts from 0, and its
   `line` and `column` start from 1.
 
+### `stringify(value, options?)`
+
+Writes a value as `JSON.stringify(value, undefined, 2)` does, with the comments of the objects and arrays that `parse`
+returned. The option `indent` takes the number of spaces, or a string of spaces and tabs, for each level: 1 to 10
+characters, 2 spaces by default. `undefined` or `bigint` as the value, `NaN`, and infinite numbers throw `TypeError`,
+and nesting deeper than 1000 levels throws `RangeError`.
+
+| Comment                                                       | Where `stringify` writes it                           |
+| ------------------------------------------------------------- | ----------------------------------------------------- |
+| Above a property, an element, or the whole value              | The same, with blank lines before and after it        |
+| Behind one of them, or behind an opening bracket, in its line | The same                                              |
+| Below the last property or element, or below the whole value  | The same                                              |
+| In an empty object or array                                   | The same                                              |
+| Block comment in front of a property or element in its line   | The same, but in a line above if it has several lines |
+| Between a key and its value                                   | In front of the key, or above it if it is `// text`   |
+| Between a value and a comma in a later line                   | Above the next property or element, or below the last |
+
+- Comments belong to the objects and arrays themselves, but are not visible in them: `JSON.stringify`,
+  `structuredClone`, and comparisons ignore them. A copy such as `{ ...value }` or `value.map(...)` has none of its own,
+  while objects and arrays inside it keep theirs.
+- When you change an object or array in place, each comment stays with its key or element. It is not written if that is
+  gone, except that comments with a blank line below them stay where they are.
+- The comments of a property stay when its value changes. An element that you replace loses its comments.
+- Once an array has changed, equal strings, numbers, booleans, or `null`s in it lose their comments, since nothing tells
+  which of them each comment belongs to.
+- Comments around a text whose value is not an object or array are lost, and so may be those inside a value that a later
+  duplicate of its key replaces.
+- Blank lines without a comment are not kept, and line breaks become LF.
+
+Values of a document's `toJS`, `get`, and `getIn` keep comments in the same way. Use `parseDocument` to change a file
+without reformatting it.
+
 ### `parseDocument(text, options?)`
 
 Takes the same options and returns a document. The text may also hold only comments, or nothing at all.
@@ -114,8 +160,9 @@ A comment belongs to an element or property if it is in the same line, or in the
 when neighbors change, and is deleted with it. A comment that a blank line separates from what follows, or that shares a
 line with the opening bracket only, belongs to the surrounding object or array.
 
-Values are written as `JSON.stringify` does, except that `NaN` and infinite numbers throw. An edit that throws leaves the
-document as it was. Each edit reads the whole text again, so change many values at once with a single `setIn`.
+Values are written as `JSON.stringify` does, except that `NaN` and infinite numbers throw. Comments that `stringify` would
+write are left out. An edit that throws leaves the document as it was. Adding or deleting an entry rewrites the object or
+array around it, so change many entries of a large one with a single `setIn`.
 
 Each comment has its `text`, its `offset`, and `isFullLine`, which tells whether nothing else is in its lines. To find the
 comments that an edit deletes, compare the results of `getComments` before and after it.

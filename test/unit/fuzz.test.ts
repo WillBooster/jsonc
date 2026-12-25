@@ -3,7 +3,7 @@ import { parse as parseWithOracle } from 'jsonc-parser';
 import { expect, test } from 'vitest';
 
 import type { JsoncDocument } from '../../src/index.js';
-import { JsoncParseError, parse, parseDocument } from '../../src/index.js';
+import { JsoncParseError, parse, parseDocument, stringify } from '../../src/index.js';
 import type { Random } from '../helpers/random.js';
 import { createRandom } from '../helpers/random.js';
 
@@ -109,6 +109,29 @@ test(
 );
 
 test(
+  'stringify keeps all values and comments, and its output stays the same when parsed and written again',
+  () => {
+    const random = createRandom(5);
+    for (let i = 0; i < CASE_COUNT * 2; i++) {
+      let id = 0;
+      const text = writeValue(random, [createValue(random, 3)], () => `<${id++}>`);
+      const value = parse(text);
+      const written = stringify(value);
+      const message = JSON.stringify({ text, written });
+      expect(parse(written), message).toEqual(value);
+      expect(stringify(parse(written)), message).toBe(written);
+      const ids = Array.from({ length: id }, (_, index) => `<${index}>`).filter((mark) => text.includes(mark));
+      const lostIds = ids.filter((mark) => !written.includes(mark));
+      expect(lostIds, message).toEqual([]);
+
+      const changed = change(random, value);
+      expect(parse(stringify(changed)), message).toEqual(changed);
+    }
+  },
+  TIMEOUT
+);
+
+test(
   'comments stay with their elements',
   () => {
     const random = createRandom(4);
@@ -116,14 +139,17 @@ test(
       const ids = Array.from({ length: random.integer(6) }, (_, id) => id);
       const text = writeCommentedArray(random, ids);
       const document = parseDocument(text);
-      const values = ids.filter(() => random.integer(3) > 0);
+      const values = parse(text) as number[];
+      for (let j = random.integer(4); j > 0; j--) values.splice(random.integer(values.length + 1), 1);
       document.setIn([], values);
       expectOwnComments(document, values, text);
+      expectOwnComments(parseDocument(stringify(values)), values, text);
       if (random.pick([true, false])) values.sort(() => random.integer(3) - 1);
       for (let j = random.integer(3); j > 0; j--) values.splice(random.integer(values.length + 1), 0, 100 + j);
       document.setIn([], values);
       expect(document.toJS()).toEqual(values);
       expectOwnComments(document, values, text);
+      expectOwnComments(parseDocument(stringify(values)), values, text);
 
       while (values.length > 0) {
         const index = random.integer(values.length);
@@ -192,11 +218,14 @@ function change(random: Random, value: unknown): unknown {
 }
 
 /** Writes the value with random whitespace, comments, trailing commas, and duplicate keys. */
-function writeValue(random: Random, value: unknown): string {
+function writeValue(random: Random, value: unknown, createComment = (): string => 'c'): string {
   const lineBreak = random.pick(LINE_BREAKS);
   const gap = (): string => {
-    const parts = [' ', lineBreak, `${lineBreak}  `, '\t', '/* c */', `// c${lineBreak}`, `/* c${lineBreak} */`];
-    return random.pick([true, false]) ? '' : random.text(parts, 3);
+    if (random.pick([true, false])) return '';
+    const comment = createComment();
+    const parts = [`/* ${comment} */`, `// ${comment}${lineBreak}`, `/* ${comment}${lineBreak} */`];
+    const spaces = [' ', lineBreak, `${lineBreak}  `, '\t'];
+    return random.text(spaces, 2) + random.pick(['', ...parts]) + random.text(spaces, 2);
   };
   const write = (child: unknown): string => gap() + writeBare(child) + gap();
   const writeBare = (child: unknown): string => {

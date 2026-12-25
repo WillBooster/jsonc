@@ -131,8 +131,11 @@ function matchElsewhere(
   return result;
 }
 
-function groupIndices(keys: readonly string[], isIncluded: (index: number) => boolean): Map<string, number[]> {
-  const groups = new Map<string, number[]>();
+export function groupIndices<Key>(
+  keys: readonly Key[],
+  isIncluded: (index: number) => boolean = () => true
+): Map<Key, number[]> {
+  const groups = new Map<Key, number[]>();
   for (const [i, key] of keys.entries()) {
     if (isIncluded(i)) addTo(groups, key, i);
   }
