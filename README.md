@@ -98,7 +98,8 @@ Returns the value as `unknown`. Validate it before you use it.
 Writes a value as `JSON.stringify(value, undefined, 2)` does, with the comments of the objects and arrays that `parse`
 returned. The option `indent` takes the number of spaces, or a string of spaces and tabs, for each level: 1 to 10
 characters, 2 spaces by default. `undefined` or `bigint` as the value, `NaN`, and infinite numbers throw `TypeError`,
-and nesting deeper than 1000 levels throws `RangeError`.
+and nesting deeper than 1000 levels throws `RangeError`. Getters are read more than once, so they must return the same
+value each time.
 
 | Comment                                                       | Where `stringify` writes it                           |
 | ------------------------------------------------------------- | ----------------------------------------------------- |
