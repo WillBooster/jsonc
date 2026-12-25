@@ -1,2 +1,4 @@
-// oxlint-disable-next-line unicorn/require-module-specifiers -- Preserve the package entry point without exposing a placeholder API.
-export {};
+export type { JsoncComment, JsoncDocument, JsoncPath } from './document.js';
+export { parseDocument } from './document.js';
+export type { ParseOptions } from './parse.js';
+export { JsoncParseError, parse } from './parse.js';
