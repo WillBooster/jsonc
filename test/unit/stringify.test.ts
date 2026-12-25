@@ -119,9 +119,10 @@ test('keeps comments with a blank line below them where they are', () => {
   elements.splice(0, 2, 'd');
   expect(stringify(elements)).toBe('[\n  // Head\n\n  // Section\n\n  "d"\n]');
 
-  const equalElements = parse('[\n  1,\n\n  // Section\n\n  1\n]') as unknown[];
+  const equalElements = parse('[\n  0,\n  1,\n\n  // Section\n\n  1\n]') as unknown[];
+  equalElements[0] = 9;
   equalElements.push(2);
-  expect(stringify(equalElements)).toBe('[\n  1,\n\n  // Section\n\n  1,\n  2\n]');
+  expect(stringify(equalElements)).toBe('[\n  9,\n  1,\n\n  // Section\n\n  1,\n  2\n]');
 
   const emptyArray = parse('[\n  // Head\n]') as unknown[];
   emptyArray.push(1);

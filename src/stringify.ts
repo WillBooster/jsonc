@@ -1,4 +1,4 @@
-import { groupIndices } from './align.js';
+import { groupIndices, matchInOrder } from './align.js';
 import type { ContainerComments } from './comments.js';
 import { getComments, getIdentity, getTextComments, isObject } from './comments.js';
 import { assertFinite, toJsonValue } from './format.js';
@@ -112,7 +112,7 @@ function placeComments(
 ): Content {
   const current = elements?.map((element) => getIdentity(element));
   const indices = current && matchElements(parsed, current);
-  const endIndices = current && matchEnds(parsed, current);
+  const indicesInOrder = current && alignInOrder(parsed, current);
   const commentsByPlace = new Map<unknown, EntryComments>();
   const detachedByPlace = new Map<unknown, readonly string[]>();
   // Detached comments of deleted entries go behind the last entry before them that is still there, or else to the top.
@@ -124,7 +124,7 @@ function placeComments(
     const place = indices ? indices.get(i) : key;
     if (comments && texts.has(place)) commentsByPlace.set(place, comments);
     // Detached comments do not belong to the element, so that it may be any of several equal ones.
-    const position = place ?? endIndices?.get(i);
+    const position = place ?? indicesInOrder?.get(i);
     if (texts.has(position)) {
       if (comments) detachedByPlace.set(position, comments.detached);
       orphans = [];
@@ -162,16 +162,10 @@ function matchElements(parsed: readonly unknown[], current: readonly unknown[]):
   return result;
 }
 
-/** Maps the indices of the elements before the first change and behind the last one. */
-function matchEnds(parsed: readonly unknown[], current: readonly unknown[]): Map<number, number> {
-  const result = new Map<number, number>();
-  const shorterLength = Math.min(parsed.length, current.length);
-  let prefix = 0;
-  for (; prefix < shorterLength && parsed[prefix] === current[prefix]; prefix++) result.set(prefix, prefix);
-  for (let i = 1; i <= shorterLength - prefix && parsed.at(-i) === current.at(-i); i++) {
-    result.set(parsed.length - i, current.length - i);
-  }
-  return result;
+/** Maps the indices of as many equal elements as possible without changing their order. */
+function alignInOrder(parsed: readonly unknown[], current: readonly unknown[]): Map<unknown, number> {
+  if (parsed.length === 0) return new Map();
+  return new Map(matchInOrder(parsed, current).map((parsedIndex, index) => [parsedIndex, index]));
 }
 
 function writeLines({ entries, head, tail }: Content, indent: string): string[] {

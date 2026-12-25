@@ -57,8 +57,9 @@ function* findGaps(
   }
 }
 
+/** Returns the index of the equal old element for each new one, for as many as possible without changing the order. */
 // code-gauge-allow functionNcss -- the steps of one algorithm share their state.
-function matchInOrder(oldKeys: readonly string[], newKeys: readonly string[]): (number | undefined)[] {
+export function matchInOrder<Key>(oldKeys: readonly Key[], newKeys: readonly Key[]): (number | undefined)[] {
   const sources = Array.from<number | undefined>({ length: newKeys.length });
   const shorterLength = Math.min(oldKeys.length, newKeys.length);
   let prefix = 0;
@@ -74,7 +75,7 @@ function matchInOrder(oldKeys: readonly string[], newKeys: readonly string[]): (
 
   const oldIndices = groupIndices(oldKeys, (i) => i >= prefix && i < oldKeys.length - suffix);
   let pairCount = 0;
-  for (let i = prefix; i < newKeys.length - suffix; i++) pairCount += oldIndices.get(newKeys[i] as string)?.length ?? 0;
+  for (let i = prefix; i < newKeys.length - suffix; i++) pairCount += oldIndices.get(newKeys[i] as Key)?.length ?? 0;
   const candidateRadius = pairCount > MAX_PAIRS ? MAX_CANDIDATES / 2 : Infinity;
 
   // The Hunt-Szymanski algorithm: `chains[n]` ends the chain of n + 1 matches whose last old index is the smallest.
@@ -84,9 +85,9 @@ function matchInOrder(oldKeys: readonly string[], newKeys: readonly string[]): (
     previous: Match | undefined;
   }
   const chains: Match[] = [];
-  const occurrences = new Map<string, number>();
+  const occurrences = new Map<Key, number>();
   for (let newIndex = prefix; newIndex < newKeys.length - suffix; newIndex++) {
-    const key = newKeys[newIndex] as string;
+    const key = newKeys[newIndex] as Key;
     const occurrence = occurrences.get(key) ?? 0;
     occurrences.set(key, occurrence + 1);
     const candidates = (oldIndices.get(key) ?? []).slice(
