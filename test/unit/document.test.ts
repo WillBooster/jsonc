@@ -128,6 +128,33 @@ test.each<[string, string, (document: JsoncDocument) => void, string]>([
     (d) => d.set('a', [{ b: 1, c: 3 }]),
     '{\n  "a": [\n    { "b": 1 /* b */, "c": 3 }\n  ]\n}',
   ],
+  [
+    'keeps the line of a detached comment when the next element moves up',
+    '[1,\n  // group\n\n  2, 3]',
+    (d) => [1, 1].map((index) => d.delete(index)),
+    '[1\n  // group\n]',
+  ],
+  [
+    'keeps the comment of an empty container apart from new entries',
+    '{"a":[/* a */]}',
+    (d) => {
+      d.setIn(['a', 0], 1);
+      d.deleteIn(['a', 0]);
+    },
+    '{"a":[/* a */\n]}',
+  ],
+  [
+    'tells null from a too large number',
+    '[1e400, // a\nnull, // b\n2]',
+    (d) => d.setIn([], JSON.parse('[null,2]')),
+    '[null, // b\n2]',
+  ],
+  [
+    'keeps elements behind a deleted run of equal ones',
+    `[\n${'  1,\n'.repeat(9)}  "a", // a\n  1, // b\n  3\n]`,
+    (d) => d.setIn([], ['a', 1, 4, 5]),
+    '[\n  "a", // a\n  1, // b\n  4,\n  5\n]',
+  ],
   ['changes the last one of duplicate keys', '{"a":1,"a":2}', (d) => d.set('a', 3), '{"a":1,"a":3}'],
   ['deletes all duplicate keys', '{"a":1,"b":0,"a":2}', (d) => d.delete('a'), '{"b":0}'],
   [

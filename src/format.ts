@@ -12,7 +12,7 @@ export type JsonValue = string | number | boolean | null | JsonValue[] | { [key:
 
 /** Reads the format from the first entries that show it. The defaults are those of most formatters. */
 // code-gauge-allow functionCognitiveComplexity -- one traversal finds both properties.
-export function detectFormat(text: string, root: Node | undefined): Format {
+export function detectFormat(text: string, root: Node | undefined, getLineIndent: (offset: number) => string): Format {
   let indentUnit: string | undefined;
   let isSpaced: boolean | undefined;
   const nodes = root ? [root] : [];
@@ -23,7 +23,7 @@ export function detectFormat(text: string, root: Node | undefined): Format {
     const [first, second] = node.entries;
     const indent = first && getOwnLineIndent(text, first.offset);
     if (indent !== undefined) {
-      const outerIndent = getLineIndent(text, node.offset);
+      const outerIndent = getLineIndent(node.offset);
       if (indent.startsWith(outerIndent)) indentUnit ??= indent.slice(outerIndent.length);
     }
     const spacedOffset = node.kind === 'object' ? first?.value.offset : second?.offset;
@@ -37,13 +37,23 @@ export function detectFormat(text: string, root: Node | undefined): Format {
   };
 }
 
-/** The indentation of the line that `offset` is in. */
-export function getLineIndent(text: string, offset: number): string {
-  let start = offset;
-  while (start > 0 && !/[\r\n\uFEFF]/.test(text.charAt(start - 1))) start--;
-  let end = start;
-  while (end < offset && isBlank(text.charAt(end))) end++;
-  return text.slice(start, end);
+/** Creates a function that returns the indentation of the line that an offset is in. */
+export function createIndentReader(text: string): (offset: number) => string {
+  let lines: { start: number; indent: string }[] | undefined;
+  return (offset) => {
+    lines ??= Array.from(text.matchAll(/(?:^\uFEFF?|\r\n|\r|\n)([\t ]*)/g), ({ 0: match, 1: indent = '', index }) => ({
+      start: index + match.length - indent.length,
+      indent,
+    }));
+    let low = 0;
+    let high = lines.length;
+    while (high - low > 1) {
+      const middle = (low + high) >>> 1;
+      if ((lines[middle] as { start: number }).start <= offset) low = middle;
+      else high = middle;
+    }
+    return lines[low]?.indent ?? '';
+  };
 }
 
 /** The indentation before `offset`, or undefined if anything else precedes it in its line. */

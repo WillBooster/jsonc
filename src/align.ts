@@ -1,6 +1,8 @@
 import type { JsonValue } from './format.js';
 
-/** Equal elements repeated more often than this may be matched suboptimally, which keeps the time from growing quadratically. */
+/** With more pairs of equal elements than this, the match may be suboptimal, which keeps the time from growing quadratically. */
+const MAX_PAIRS = 1_000_000;
+/** The number of old elements compared with each new one in that case. */
 const MAX_CANDIDATES = 16;
 
 /**
@@ -49,6 +51,10 @@ function matchEqualElements(oldKeys: readonly string[], newKeys: readonly string
     else oldIndices.set(key, [i]);
   }
 
+  let pairCount = 0;
+  for (let i = prefix; i < newKeys.length - suffix; i++) pairCount += oldIndices.get(newKeys[i] as string)?.length ?? 0;
+  const candidateRadius = pairCount > MAX_PAIRS ? MAX_CANDIDATES / 2 : Infinity;
+
   // The Hunt-Szymanski algorithm: `chains[n]` ends the chain of n + 1 matches whose last old index is the smallest.
   interface Match {
     oldIndex: number;
@@ -62,8 +68,8 @@ function matchEqualElements(oldKeys: readonly string[], newKeys: readonly string
     const occurrence = occurrences.get(key) ?? 0;
     occurrences.set(key, occurrence + 1);
     const candidates = (oldIndices.get(key) ?? []).slice(
-      Math.max(0, occurrence - MAX_CANDIDATES / 2),
-      occurrence + MAX_CANDIDATES / 2
+      Math.max(0, occurrence - candidateRadius),
+      occurrence + candidateRadius
     );
     // In descending order, so that one new element never extends a chain that it ends itself.
     for (const oldIndex of candidates.toReversed()) {
@@ -86,11 +92,15 @@ function countSmaller(chains: readonly { oldIndex: number }[], oldIndex: number)
   return low;
 }
 
-/** Equal for values that differ only in the order of keys. */
+/**
+ * Equal for values that differ only in the order of keys. Numbers too large for JavaScript equal no value to write, so
+ * they become an object whose keys are not in order.
+ */
 function toComparable(value: unknown): string {
-  return JSON.stringify(value, (_, nested: unknown) =>
-    typeof nested === 'object' && nested !== null && !Array.isArray(nested)
+  return JSON.stringify(value, (_, nested: unknown) => {
+    if (typeof nested === 'number' && !Number.isFinite(nested)) return { b: 0, a: 0 };
+    return typeof nested === 'object' && nested !== null && !Array.isArray(nested)
       ? Object.fromEntries(Object.entries(nested).toSorted(([left], [right]) => (left < right ? -1 : 1)))
-      : nested
-  );
+      : nested;
+  });
 }

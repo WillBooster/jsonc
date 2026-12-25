@@ -1,6 +1,6 @@
 import { alignElements } from './align.js';
 import type { Format, JsonValue } from './format.js';
-import { detectFormat, getLineIndent, getSpace, stringify, stringifyProperty } from './format.js';
+import { createIndentReader, detectFormat, getSpace, stringify, stringifyProperty } from './format.js';
 import type { ContainerNode, Entry, Node } from './parse.js';
 import { findCommentEnd, skipWhitespace, toJs } from './parse.js';
 
@@ -31,11 +31,13 @@ type Piece = Pick<Chunk, 'before' | 'beforeComma' | 'after'> & { body: string };
 /** Creates the texts that replace nodes of one version of a document. */
 export class Editor {
   readonly #text: string;
+  readonly #getLineIndent: (offset: number) => string;
   readonly #format: Format;
 
   constructor(text: string, root: Node | undefined) {
     this.#text = text;
-    this.#format = detectFormat(text, root);
+    this.#getLineIndent = createIndentReader(text);
+    this.#format = detectFormat(text, root, this.#getLineIndent);
   }
 
   /** Returns the text for a document without a value, whose comments stay above the new value. */
@@ -58,7 +60,7 @@ export class Editor {
       const items = Array.isArray(value) ? this.#toElements(node, value) : this.#toProperties(node, value);
       return this.#render(node, items, isMultiline);
     }
-    return stringify(value, this.#format, isMultiline ? getLineIndent(this.#text, node.offset) : undefined);
+    return stringify(value, this.#format, isMultiline ? this.#getLineIndent(node.offset) : undefined);
   }
 
   append(node: ContainerNode, key: string | undefined, value: JsonValue, isMultiline: boolean): string {
@@ -132,7 +134,7 @@ export class Editor {
     if (!lastEntry) return this.#fill(node, items, isMultiline);
 
     const { chunks, header, tail } = this.#readLayout(node);
-    const valueIndent = this.spansLines(node) ? getLineIndent(this.#text, lastEntry.offset) : undefined;
+    const valueIndent = this.spansLines(node) ? this.#getLineIndent(lastEntry.offset) : undefined;
     const pieces: Piece[] = [];
     let nextIndex = 0;
     for (const item of items) {
@@ -176,15 +178,16 @@ export class Editor {
 
     const { header, tail } = this.#readLayout(node);
     const [opening, closing] = getBrackets(node);
-    if (!isMultiline && !this.spansLines(node)) {
+    // In one line, the comments would belong to the first entry.
+    if (!isMultiline && header === '' && !this.spansLines(node)) {
       const space = getSpace(this.#format);
-      const padding = node.kind === 'object' || header !== '' ? space : '';
+      const padding = node.kind === 'object' ? space : '';
       const content = items.map((item) => this.#stringifyItem(item)).join(`,${space}`);
-      return opening + header + padding + content + padding + closing;
+      return opening + padding + content + padding + closing;
     }
 
     const { indentUnit, lineBreak } = this.#format;
-    const indent = getLineIndent(this.#text, node.offset);
+    const indent = this.#getLineIndent(node.offset);
     const separator = lineBreak + indent + indentUnit;
     const comments = tail.trim() === '' ? '' : tail.trimEnd() + lineBreak;
     const content = items.map((item) => this.#stringifyItem(item, indent + indentUnit)).join(`,${separator}`);
@@ -202,7 +205,12 @@ export class Editor {
   #closeGap(chunks: readonly Chunk[], deletedStart: number, index: number, isFirst: boolean): string {
     const { before, detached } = chunks[index] as Chunk;
     const kept = joinDetached(chunks.slice(deletedStart, index));
-    if (kept.trim() !== '') return kept + detached + before;
+    if (kept.trim() !== '') {
+      if (startsWithLineBreak(detached + before)) return kept + detached + before;
+      // The blank line that separates the kept comments ends in the text before the deleted entry.
+      const separated = chunks.slice(deletedStart, index).findLast((chunk) => chunk.detached.trim() !== '') as Chunk;
+      return kept + getLeadingWhitespace(separated.before) + before.trimStart();
+    }
     if (!isFirst) {
       // The first entry has no space before it if it follows the opening bracket.
       if (index === 0 && !startsWithLineBreak(before)) return detached + getSpace(this.#format) + before.trimStart();
@@ -237,7 +245,7 @@ export class Editor {
 
   #breakAfterLineComment(comments: string, following: string, node: ContainerNode, indentUnit: string): string {
     if (!endsWithLineComment(comments) || startsWithLineBreak(following)) return following;
-    return this.#format.lineBreak + getLineIndent(this.#text, node.offset) + indentUnit + following.trimStart();
+    return this.#format.lineBreak + this.#getLineIndent(node.offset) + indentUnit + following.trimStart();
   }
 
   #readLayout(node: ContainerNode): Layout {
