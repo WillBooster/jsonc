@@ -113,8 +113,10 @@ and nesting deeper than 1000 levels throws `RangeError`.
 - Comments belong to the objects and arrays themselves, but are not visible in them: `JSON.stringify`,
   `structuredClone`, and comparisons ignore them. A copy such as `{ ...value }` or `value.map(...)` has none of its own,
   while objects and arrays inside it keep theirs.
-- When you change an object or array in place, each comment stays with its key or element. It is not written if that is
-  gone, except that comments with a blank line below them stay where they are.
+- When you change an object or array in place, each comment stays with its key or element, and is not written if that is
+  gone.
+- Comments with a blank line below them belong to the object or array around them. They stay at its top, or behind the
+  entry above them. If that is gone, they move up behind the one before it.
 - The comments of a property stay when its value changes. An element that you replace loses its comments.
 - Once an array has changed, equal strings, numbers, booleans, or `null`s in it lose their comments, since nothing tells
   which of them each comment belongs to.

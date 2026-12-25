@@ -1,6 +1,6 @@
 import { groupIndices } from './align.js';
 import type { ContainerComments } from './comments.js';
-import { getComments, getTextComments } from './comments.js';
+import { getComments, getIdentity, getTextComments, isObject } from './comments.js';
 import { assertFinite } from './format.js';
 import type { EntryComments } from './scan.js';
 import { MAX_DEPTH, pushAll } from './text.js';
@@ -12,10 +12,19 @@ export interface StringifyOptions {
 
 interface Entry {
   comments: EntryComments | undefined;
-  /** Comments that a blank line separates from the entry, including those of deleted ones above. */
+  /** Comments between the previous entry and a blank line, including those of deleted entries. */
   detached: readonly string[];
   text: string;
 }
+
+/** The content of an array, an object, or a text. */
+interface Content {
+  head: readonly string[];
+  entries: readonly Entry[];
+  tail: readonly string[];
+}
+
+const NO_COMMENTS: ContainerComments = { header: [], head: [], entries: new Map(), tail: [], parsed: [] };
 
 /**
  * Writes the value as `JSON.stringify(value, undefined, 2)` does, with the comments of the arrays and objects in it that
@@ -30,7 +39,8 @@ export function stringify(value: unknown, options?: StringifyOptions): string {
   const comments = isObject(value) ? getTextComments(value) : undefined;
   if (!comments) return text;
   const entry = comments.entries.get(0);
-  return writeLines([{ comments: entry, detached: entry?.detached ?? [], text }], comments.tail, '').join('\n');
+  const entries = [{ comments: entry, detached: [], text }];
+  return writeLines({ head: comments.head, entries, tail: comments.tail }, '').join('\n');
 }
 
 class Writer {
@@ -82,10 +92,9 @@ class Writer {
       else if (text !== undefined) texts.set(key, `${JSON.stringify(key)}: ${text}`);
     }
 
-    const comments = getComments(value);
-    const header = comments?.header.map((comment) => ` ${indentComment(comment, indent)}`).join('') ?? '';
-    const { entries, tail } = placeComments(comments, texts, isArray ? value : undefined);
-    const lines = writeLines(entries, tail, innerIndent);
+    const comments = getComments(value) ?? NO_COMMENTS;
+    const header = comments.header.map((comment) => ` ${indentComment(comment, indent)}`).join('');
+    const lines = writeLines(placeComments(comments, texts, isArray ? value : undefined), innerIndent);
     const [opening, closing] = isArray ? '[]' : '{}';
     if (lines.length > 0) return `${opening}${header}\n${lines.join('\n')}\n${indent}${closing}`;
     if (header === '') return `${opening}${closing}`;
@@ -96,38 +105,46 @@ class Writer {
 
 /** Assigns the comments to the entries that `texts` has by their keys or indices. */
 function placeComments(
-  comments: ContainerComments | undefined,
+  { entries, head, parsed, tail }: ContainerComments,
   texts: ReadonlyMap<unknown, string>,
   elements: readonly unknown[] | undefined
-): { entries: Entry[]; tail: readonly string[] } {
-  if (!comments) {
-    return { entries: Array.from(texts.values(), (text) => ({ comments: undefined, detached: [], text })), tail: [] };
+): Content {
+  const indices = elements && matchElements(parsed, elements);
+  const commentsByPlace = new Map<unknown, EntryComments>();
+  // Detached comments of deleted entries go behind the last entry before them that is still there, or else to the top.
+  const detachedByPreviousPlace = new Map<unknown, string[]>();
+  const newHead = [...head];
+  let orphans = newHead;
+  for (const [i, key] of parsed.entries()) {
+    const comments = entries.get(indices ? i : key);
+    const place = indices ? indices.get(i) : key;
+    if (texts.has(place)) {
+      if (comments) commentsByPlace.set(place, comments);
+      orphans = [];
+      detachedByPreviousPlace.set(place, orphans);
+    } else if (comments) {
+      pushAll(orphans, comments.detached);
+    }
   }
 
-  const { entries, parsed, tail } = comments;
-  const indices = elements && matchElements(parsed, elements);
-  const placed = new Map<unknown, Omit<Entry, 'text'>>();
-  let detached: string[] = [];
-  for (const [i, key] of parsed.entries()) {
-    const entry = entries.get(indices ? i : key);
-    if (entry) pushAll(detached, entry.detached);
-    const place = indices ? indices.get(i) : key;
-    if ((!entry && detached.length === 0) || !texts.has(place)) continue;
-    placed.set(place, { comments: entry, detached });
-    detached = [];
-  }
-  return {
-    entries: Array.from(texts, ([place, text]) => ({ comments: undefined, detached: [], ...placed.get(place), text })),
-    tail: [...detached, ...tail],
-  };
+  let carried: readonly string[] = [];
+  const written = Array.from(texts, ([place, text]): Entry => {
+    const comments = commentsByPlace.get(place);
+    const detached = [...carried, ...(comments?.detached ?? [])];
+    carried = detachedByPreviousPlace.get(place) ?? [];
+    return { comments, detached, text };
+  });
+  return { head: newHead, entries: written, tail: [...carried, ...tail] };
 }
 
 /**
  * Maps the indices of parsed elements to the current ones. In a changed array, only elements that are and were unique
  * have any, since nothing tells which of several equal ones the comments belong to.
  */
-function matchElements(parsed: readonly unknown[], current: readonly unknown[]): Map<number, number> {
-  if (parsed.length === current.length && parsed.every((element, i) => Object.is(element, current[i]))) {
+function matchElements(parsed: readonly unknown[], elements: readonly unknown[]): Map<number, number> {
+  if (parsed.length === 0) return new Map();
+  const current = elements.map((element) => getIdentity(element));
+  if (parsed.length === current.length && parsed.every((element, i) => element === current[i])) {
     return new Map(parsed.map((_, i) => [i, i]));
   }
   const currentIndices = groupIndices(current);
@@ -140,7 +157,7 @@ function matchElements(parsed: readonly unknown[], current: readonly unknown[]):
   return result;
 }
 
-function writeLines(entries: readonly Entry[], tail: readonly string[], indent: string): string[] {
+function writeLines({ entries, head, tail }: Content, indent: string): string[] {
   const lines: string[] = [];
   const addComments = (comments: readonly string[]): void => {
     for (const comment of comments) {
@@ -148,6 +165,7 @@ function writeLines(entries: readonly Entry[], tail: readonly string[], indent: 
       else if (lines.length > 0 && lines.at(-1) !== '') lines.push('');
     }
   };
+  addComments(head);
   for (const [i, { comments, detached, text }] of entries.entries()) {
     addComments(detached);
     const content = i < entries.length - 1 ? `${text},` : text;
@@ -178,8 +196,4 @@ function readIndent(indent: number | string): string {
 
 function hasToJson(value: unknown): value is { toJSON: (key: string) => unknown } {
   return (isObject(value) || typeof value === 'bigint') && typeof (value as { toJSON?: unknown }).toJSON === 'function';
-}
-
-function isObject(value: unknown): value is object {
-  return typeof value === 'object' && value !== null;
 }

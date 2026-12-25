@@ -21,7 +21,7 @@ import {
 
 /** The comments of an element or property. In `detached` and `before`, an empty string is a blank line. */
 export interface EntryComments {
-  /** Lines above that a blank line separates from the entry. */
+  /** Lines between the previous entry and a blank line above this one. */
   detached: string[];
   /** Lines directly above. */
   before: string[];
@@ -41,6 +41,8 @@ export interface CommentedContainer {
   place: number;
   /** Comments behind the opening bracket in its line. */
   header: string[];
+  /** Lines above the first entry that a blank line separates from it. An empty string is a blank line. */
+  head: string[];
   /** The keys are indices of elements, or offsets of the keys of properties. */
   entries: Map<number, EntryComments>;
   /** Lines behind the last entry. An empty string is a blank line. */
@@ -221,6 +223,7 @@ class Scanner {
    * @param previousPlace The place of the entry before the gap. Undefined if there is none.
    */
   // code-gauge-allow functionCognitiveComplexity -- the tokens on both sides decide together where comments belong.
+  // code-gauge-allow functionNcss -- the tokens on both sides decide together where comments belong.
   #placeComments(comments: Comment[], trivia: Trivia, previousPlace: number | undefined): void {
     const next = this.#text.codePointAt(trivia.end);
     const isLast = next === undefined || isClosing(next);
@@ -241,7 +244,13 @@ class Scanner {
       pushAll(this.#getContainer(this.#depth).tail, toLines(comments));
     } else {
       const isProperty = this.#openings[this.#depth] === OPENING_BRACE;
-      addBefore(this.#getEntry(isProperty ? trivia.end : this.#getPlace(this.#depth)), comments, trivia.breaks);
+      const place = isProperty ? trivia.end : this.#getPlace(this.#depth);
+      const { before, detached, inline } = splitComments(comments, trivia.breaks);
+      if (previousPlace === undefined) pushAll(this.#getContainer(this.#depth).head, detached);
+      else pushAll(this.#getEntry(place).detached, detached);
+      if (before.length + inline.length === 0) return;
+      pushAll(this.#getEntry(place).before, before);
+      pushAll(this.#getEntry(place).inline, inline);
     }
   }
 
@@ -321,6 +330,7 @@ class Scanner {
       keyCount: 0,
       place: depth > 0 ? this.#getPlace(depth - 1) : 0,
       header: [],
+      head: [],
       entries: new Map(),
       tail: [],
     };
@@ -338,7 +348,7 @@ class Scanner {
 }
 
 /** Splits the comments between an entry and what precedes it. */
-function addBefore(entry: EntryComments, comments: Comment[], breaks: number): void {
+function splitComments(comments: readonly Comment[], breaks: number): Omit<EntryComments, 'after'> {
   let inlineStart = comments.length;
   let breaksBeforeEntry = breaks;
   while (inlineStart > 0 && breaksBeforeEntry === 0) {
@@ -351,12 +361,8 @@ function addBefore(entry: EntryComments, comments: Comment[], breaks: number): v
   if (breaksBeforeEntry > 1) lines.push('');
   // A blank line before the first comment separates nothing.
   const detachedEnd = lines.lastIndexOf('') + 1;
-  if (detachedEnd > 1) pushAll(entry.detached, lines.splice(0, detachedEnd));
-  pushAll(entry.before, lines);
-  pushAll(
-    entry.inline,
-    comments.slice(inlineStart).map(({ text }) => text)
-  );
+  const detached = detachedEnd > 1 ? lines.splice(0, detachedEnd) : [];
+  return { detached, before: lines, inline: comments.slice(inlineStart).map(({ text }) => text) };
 }
 
 function toLines(comments: readonly Comment[]): string[] {

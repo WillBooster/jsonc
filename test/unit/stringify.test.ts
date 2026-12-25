@@ -109,6 +109,17 @@ test.each<[string, (elements: unknown[]) => void, string]>([
   expect(stringify(elements)).toBe(`[\n${expected}\n]`.replaceAll(/\n(?!\])/g, '\n  '));
 });
 
+test('keeps comments with a blank line below them where they are', () => {
+  const text = '[\n  // Head\n\n  "a",\n\n  // Section\n\n  "b"\n]';
+  const elements = parse(text) as unknown[];
+  elements.unshift('new');
+  expect(stringify(elements)).toBe(text.replace('"a"', '"new",\n  "a"'));
+  elements.splice(0, 3, 'a', 'c');
+  expect(stringify(elements)).toBe(text.replace('"b"', '"c"'));
+  elements.splice(0, 2, 'd');
+  expect(stringify(elements)).toBe('[\n  // Head\n\n  // Section\n\n  "d"\n]');
+});
+
 test('writes values without comments as JSON.stringify does', () => {
   const value = {
     'a"': [undefined, () => 1, new Date(0), '\n\uD800', [], {}],

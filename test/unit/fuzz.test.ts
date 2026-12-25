@@ -149,13 +149,17 @@ test(
       document.setIn([], values);
       expect(document.toJS()).toEqual(values);
       expectOwnComments(document, values, text);
-      expectOwnComments(parseDocument(stringify(values)), values, text);
+      const written = parseDocument(stringify(values));
+      expectOwnComments(written, values, text);
 
       while (values.length > 0) {
         const index = random.integer(values.length);
         values.splice(index, 1);
-        document.delete(index);
-        expectOwnComments(document, values, text);
+        // Shows that the comments are not only in order but next to their elements.
+        for (const changed of [document, written]) {
+          changed.delete(index);
+          expectOwnComments(changed, values, text);
+        }
       }
     }
   },

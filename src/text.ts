@@ -69,6 +69,11 @@ export function findStringEnd(text: string, start: number): number {
   }
 }
 
+/** Reads the key that starts at `start` as a new string, since a part of the text would keep all of it in memory. */
+export function readKey(text: string, start: number): string {
+  return JSON.parse(text.slice(start, findStringEnd(text, start))) as string;
+}
+
 /** Returns undefined if no comment starts at `start`, or -1 if the comment is unterminated. */
 export function findCommentEnd(text: string, start: number): number | undefined {
   const code = text.codePointAt(start + 1);

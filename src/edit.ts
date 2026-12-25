@@ -10,7 +10,7 @@ import {
   stringifyProperty,
 } from './format.js';
 import { parse } from './parse.js';
-import { findCommentEnd, skipWhitespace } from './text.js';
+import { findCommentEnd, readKey, skipWhitespace } from './text.js';
 import type { Node } from './tree.js';
 
 /**
@@ -114,8 +114,9 @@ export class Editor {
   /** Keeps the order of the existing properties, and puts each new one behind the one it follows in `values`. */
   #toProperties(node: Node, values: Record<string, JsonValue>): Item[] {
     const spansLines = this.spansLines(node);
+    const keys = node.entries.map(({ start }) => readKey(this.#text, start));
     // The last one of duplicate keys counts.
-    const indices = new Map(node.entries.map(({ key }, index) => [key as string, index]));
+    const indices = new Map(keys.map((key, index) => [key, index]));
     const additions = new Map<number, Item[]>();
     let previousIndex = -1;
     for (const [key, value] of Object.entries(values)) {
@@ -132,7 +133,7 @@ export class Editor {
 
     const groups = [additions.get(-1) ?? []];
     for (const [index, entry] of node.entries.entries()) {
-      const key = entry.key as string;
+      const key = keys[index] as string;
       if (Object.hasOwn(values, key)) {
         const isEffective = indices.get(key) === index;
         const body = isEffective

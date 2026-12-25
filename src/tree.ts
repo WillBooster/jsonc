@@ -12,6 +12,7 @@ import {
   OPENING_BRACE,
   OPENING_BRACKET,
   QUOTE,
+  readKey,
   skipWhitespace,
   SLASH,
   SPACE,
@@ -34,7 +35,6 @@ export interface ParseOptions {
 /** The root value, an element of an array, or a property of an object. */
 export interface Node {
   kind: 'scalar' | 'object' | 'array';
-  key: string | undefined;
   /** The offset of the key, or of the value if there is none. */
   start: number;
   /** The offset of the value. */
@@ -83,13 +83,13 @@ class Parser {
   read(depth: number): Node | undefined {
     this.#skipTrivia();
     if (this.#position === this.#text.length) return undefined;
-    const root = this.#readValue(undefined, this.#position, depth + 1);
+    const root = this.#readValue(this.#position, depth + 1);
     this.#skipTrivia();
     if (this.#position < this.#text.length) throw this.#unexpected('the end of the text');
     return root;
   }
 
-  #readValue(key: string | undefined, start: number, depth: number): Node {
+  #readValue(start: number, depth: number): Node {
     const offset = this.#position;
     const code = this.#text.codePointAt(offset);
     let kind: Node['kind'] = 'scalar';
@@ -105,7 +105,7 @@ class Parser {
     } else {
       this.#skipNumberOrLiteral();
     }
-    return { kind, key, start, offset, end: this.#position, comma: undefined, entries };
+    return { kind, start, offset, end: this.#position, comma: undefined, entries };
   }
 
   // code-gauge-allow functionCognitiveComplexity -- arrays and objects share one loop.
@@ -123,8 +123,8 @@ class Parser {
       }
 
       const start = this.#position;
-      const key = kind === 'object' ? this.#readKey(keys) : undefined;
-      previous = this.#readValue(key, start, depth + 1);
+      if (kind === 'object') this.#skipKey(keys);
+      previous = this.#readValue(start, depth + 1);
       entries.push(previous);
       this.#skipTrivia();
       if (this.#text.codePointAt(this.#position) !== COMMA) continue;
@@ -139,27 +139,24 @@ class Parser {
     return entries;
   }
 
-  #readKey(keys: Set<string> | undefined): string {
+  #skipKey(keys: Set<string> | undefined): void {
     if (this.#text.codePointAt(this.#position) !== QUOTE) throw this.#unexpected('a double-quoted key');
     const offset = this.#position;
-    const hasEscape = this.#skipString();
-    const key = hasEscape
-      ? (JSON.parse(this.#text.slice(offset, this.#position)) as string)
-      : this.#text.slice(offset + 1, this.#position - 1);
-    if (keys?.has(key)) throw createError(this.#text, offset, `Duplicate key ${JSON.stringify(key)}`);
-    keys?.add(key);
+    this.#skipString();
+    if (keys) {
+      const key = readKey(this.#text, offset);
+      if (keys.has(key)) throw createError(this.#text, offset, `Duplicate key ${JSON.stringify(key)}`);
+      keys.add(key);
+    }
     this.#skipTrivia();
     if (this.#text.codePointAt(this.#position) !== COLON) throw this.#unexpected('":"');
     this.#position++;
     this.#skipTrivia();
-    return key;
   }
 
-  /** Returns whether the string has an escape sequence. */
-  #skipString(): boolean {
+  #skipString(): void {
     const start = this.#position;
     let position = start + 1;
-    let hasEscape = false;
     for (;;) {
       const code = this.#text.codePointAt(position);
       if (code === QUOTE) break;
@@ -168,14 +165,12 @@ class Parser {
       if (code === BACKSLASH) {
         ESCAPE.lastIndex = position;
         if (!ESCAPE.test(this.#text)) throw createError(this.#text, position, 'Invalid escape sequence');
-        hasEscape = true;
         position = ESCAPE.lastIndex;
       } else {
         position++;
       }
     }
     this.#position = position + 1;
-    return hasEscape;
   }
 
   #skipNumberOrLiteral(): void {

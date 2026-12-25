@@ -3,7 +3,7 @@ import { JsoncParseError } from './error.js';
 import type { JsonValue } from './format.js';
 import { assertFinite } from './format.js';
 import { parse } from './parse.js';
-import { findComments, isBlank, isLineBreak } from './text.js';
+import { findComments, isBlank, isLineBreak, readKey } from './text.js';
 import type { Node, ParseOptions } from './tree.js';
 import { parseTree, shift } from './tree.js';
 
@@ -97,7 +97,7 @@ export class JsoncDocument {
     let isMultiline = true;
     for (const [i, key] of path.entries()) {
       const container = assertContainer(node, key);
-      const entry = findEntry(container, key);
+      const entry = this.#findEntry(container, key);
       if (!entry) {
         if (typeof key === 'number') assertNextIndex(key, container.entries.length);
         const added = createAlongPath(path.slice(i + 1), json);
@@ -125,10 +125,11 @@ export class JsoncDocument {
     const key = path.at(-1);
     if (key === undefined) throw new TypeError('Cannot delete the root value.');
     const container = this.#find(path.slice(0, -1));
-    const target = container && findEntry(container, key);
+    const target = container && this.#findEntry(container, key);
     if (!target) return false;
 
-    const isRemoved = (entry: Node): boolean => (typeof key === 'string' ? entry.key === key : entry === target);
+    const isRemoved = (entry: Node): boolean =>
+      typeof key === 'string' ? readKey(this.#text, entry.start) === key : entry === target;
     const editor = new Editor(this.#text, this.#root);
     this.#replace(container, editor.remove(container, isRemoved), path.length - 1);
     return true;
@@ -165,8 +166,15 @@ export class JsoncDocument {
 
   #find(path: JsoncPath): Node | undefined {
     let node = this.#root;
-    for (const key of path) node = node && findEntry(node, key);
+    for (const key of path) node = node && this.#findEntry(node, key);
     return node;
+  }
+
+  #findEntry(node: Node, key: string | number): Node | undefined {
+    if (typeof key === 'number') return node.kind === 'array' ? node.entries[key] : undefined;
+    if (node.kind !== 'object') return undefined;
+    // The last one of duplicate keys counts.
+    return node.entries.findLast(({ start }) => readKey(this.#text, start) === key);
   }
 
   /** Parses only the new text, and moves what follows it. */
@@ -177,11 +185,13 @@ export class JsoncDocument {
 
     const replacement = this.#parseEdited(text, depth) as Node;
     shift(replacement, 0, offset);
-    shift(this.#root as Node, end, distance);
+    if (distance !== 0) shift(this.#root as Node, end, distance);
     node.kind = replacement.kind;
     node.end = replacement.end;
     node.entries = replacement.entries;
     this.#text = this.#text.slice(0, offset) + text + this.#text.slice(end);
+    // Runtimes keep the old text in memory until they read a character of the joined one.
+    this.#text.codePointAt(0);
   }
 
   #parseEdited(text: string, depth: number): Node | undefined {
@@ -193,13 +203,6 @@ export class JsoncDocument {
       throw error;
     }
   }
-}
-
-function findEntry(node: Node, key: string | number): Node | undefined {
-  if (node.kind === 'scalar') return undefined;
-  if (node.kind === 'array') return typeof key === 'number' ? node.entries[key] : undefined;
-  // The last one of duplicate keys counts.
-  return typeof key === 'string' ? node.entries.findLast((entry) => entry.key === key) : undefined;
 }
 
 function assertContainer(node: Node, key: string | number): Node {

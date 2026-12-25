@@ -1,20 +1,27 @@
 import type { CommentedContainer, EntryComments } from './scan.js';
 import { addAfter, createEntryComments } from './scan.js';
-import { findStringEnd, pushAll } from './text.js';
+import { pushAll, readKey } from './text.js';
 
 /** The comments of an array or object, or of a whole text, which is like an array of its value. */
 export interface ContainerComments {
   header: string[];
+  head: string[];
   /** The keys are keys of properties or indices of elements at the time of parsing. */
   entries: Map<unknown, EntryComments>;
   tail: string[];
-  /** The elements of the array at the time of parsing, or the keys of the object that `entries` needs an order of. */
+  /**
+   * The identities of the elements of the array at the time of parsing, or the keys of the object. Those that `entries`
+   * does not need may be missing.
+   */
   parsed: readonly unknown[];
 }
 
 // Kept outside the values, so that comments show up in no comparison, copy, or serialization of them.
 const containerComments = new WeakMap<object, ContainerComments>();
 const textComments = new WeakMap<object, ContainerComments>();
+/** Stand for objects and arrays, so that comments do not keep deleted elements in memory. */
+const identities = new WeakMap<object, symbol>();
+const negativeZero = Symbol('-0');
 
 export function getComments(value: object): ContainerComments | undefined {
   return containerComments.get(value);
@@ -25,33 +32,40 @@ export function getTextComments(value: object): ContainerComments | undefined {
   return textComments.get(value);
 }
 
+/** Returns what is the same for the same element only. */
+export function getIdentity(element: unknown): unknown {
+  if (Object.is(element, -0)) return negativeZero;
+  return isObject(element) ? (identities.get(element) ?? element) : element;
+}
+
 export function attachComments(text: string, root: unknown, commented: readonly CommentedContainer[]): void {
   const values = new Map<CommentedContainer, unknown>();
   for (const container of commented) {
-    const { isObject, keyCount, parent, place } = container;
+    const { keyCount, parent, place } = container;
     if (!parent) {
       values.set(container, [root]);
-      if (isContainer(root)) textComments.set(root, convert(text, container, [root]));
+      if (isObject(root)) textComments.set(root, convert(text, container, [root]));
       continue;
     }
     const parentValue = values.get(parent) as Record<string | number, unknown> | undefined;
     const value = parentValue?.[parent.isObject ? readKey(text, place) : place];
-    if (!isContainer(value)) continue;
+    if (!isObject(value)) continue;
     // With duplicate keys, the text at a place may be that of an overridden value, whose comments must not move to others.
-    if (!isObject || Object.keys(value).length === keyCount) values.set(container, value);
-    const { entries, header, tail } = container;
-    if (header.length + entries.size + tail.length > 0) containerComments.set(value, convert(text, container, value));
+    if (!container.isObject || Object.keys(value).length === keyCount) values.set(container, value);
+    const { entries, head, header, tail } = container;
+    if (header.length + head.length + entries.size + tail.length > 0)
+      containerComments.set(value, convert(text, container, value));
   }
 }
 
 function convert(
   text: string,
-  { entries, header, isObject, tail }: CommentedContainer,
+  { entries, head, header, isObject: isObjectNode, tail }: CommentedContainer,
   value: object
 ): ContainerComments {
   const convertedEntries = new Map<unknown, EntryComments>();
   for (const [place, comments] of entries) {
-    const key = isObject ? readKey(text, place) : place;
+    const key = isObjectNode ? readKey(text, place) : place;
     const converted = convertedEntries.get(key) ?? createEntryComments();
     convertedEntries.set(key, converted);
     pushAll(converted.detached, copy(comments.detached));
@@ -61,20 +75,24 @@ function convert(
   }
   return {
     header: copy(header),
+    head: copy(head),
     entries: convertedEntries,
     tail: copy(tail),
-    parsed: Array.isArray(value) ? [...(value as unknown[])] : getKeys(value, convertedEntries),
+    parsed: readParsed(value, convertedEntries),
   };
 }
 
-/** The order of all keys matters only for detached comments, which stay when their entry is deleted. */
-function getKeys(value: object, entries: ReadonlyMap<unknown, EntryComments>): unknown[] {
+function readParsed(value: object, entries: ReadonlyMap<unknown, EntryComments>): unknown[] {
+  if (entries.size === 0) return [];
+  if (Array.isArray(value)) return value.map((element) => createIdentity(element));
+  // Only detached comments depend on the order of all keys.
   const hasDetached = [...entries.values()].some(({ detached }) => detached.length > 0);
   return hasDetached ? Object.keys(value) : [...entries.keys()];
 }
 
-function readKey(text: string, offset: number): string {
-  return JSON.parse(text.slice(offset, findStringEnd(text, offset))) as string;
+function createIdentity(element: unknown): unknown {
+  if (isObject(element) && !identities.has(element)) identities.set(element, Symbol('element'));
+  return getIdentity(element);
 }
 
 /** A part of a string may keep the whole string in memory, so this creates new ones. */
@@ -83,6 +101,6 @@ function copy(texts: string[]): string[] {
   return texts.length === 0 ? texts : (JSON.parse(JSON.stringify(texts)) as string[]);
 }
 
-function isContainer(value: unknown): value is object {
+export function isObject(value: unknown): value is object {
   return typeof value === 'object' && value !== null;
 }
