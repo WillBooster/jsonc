@@ -1,5 +1,5 @@
 import type { CommentedContainer, EntryComments } from './scan.js';
-import { addAfter, createEntryComments } from './scan.js';
+import { createEntryComments } from './scan.js';
 import { pushAll, readKey } from './text.js';
 import type { Node } from './tree.js';
 import { parseTree } from './tree.js';
@@ -11,11 +11,10 @@ export interface ContainerComments {
   /** The keys are keys of properties or indices of elements at the time of parsing. */
   entries: Map<unknown, EntryComments>;
   tail: string[];
-  /**
-   * The identities of the elements of the array at the time of parsing, or the keys of the object. Those that `entries`
-   * does not need may be missing.
-   */
-  parsed: readonly unknown[];
+  /** The identities of the elements that `entries` has comments for, by their indices. */
+  identities: ReadonlyMap<unknown, unknown>;
+  /** The identities of all elements at the time of parsing. Undefined if each one in `identities` is unique anyway. */
+  elements: readonly unknown[] | undefined;
 }
 
 // Kept outside the values, so that comments show up in no comparison, copy, or serialization of them.
@@ -90,29 +89,21 @@ function convert(
     const key = isObjectNode ? readKey(text, place) : place;
     const converted = convertedEntries.get(key) ?? createEntryComments();
     convertedEntries.set(key, converted);
-    pushAll(converted.detached, copy(comments.detached));
     pushAll(converted.before, copy(comments.before));
     pushAll(converted.inline, copy(comments.inline));
-    for (const comment of copy(comments.after)) addAfter(converted, comment);
+    pushAll(converted.after, copy(comments.after));
   }
+  const elements = Array.isArray(value) ? (value as unknown[]) : [];
+  const commentedIndices = Array.isArray(value) ? [...entries.keys()] : [];
   return {
     header: copy(header),
     head: copy(head),
     entries: convertedEntries,
     tail: copy(tail),
-    parsed: readParsed(value, convertedEntries),
+    identities: new Map(commentedIndices.map((i) => [i, createIdentity(elements[i])])),
+    // Objects and arrays are unique, and an identity for each would take much memory.
+    elements: commentedIndices.some((i) => !isObject(elements[i])) ? elements.map(createIdentity) : undefined,
   };
-}
-
-function readParsed(value: object, entries: ReadonlyMap<unknown, EntryComments>): unknown[] {
-  if (entries.size === 0) return [];
-  if (Array.isArray(value)) return value.map((element) => createIdentity(element));
-  // Only detached comments depend on the order of all keys.
-  return hasDetached(entries) ? Object.keys(value) : [...entries.keys()];
-}
-
-export function hasDetached(entries: ReadonlyMap<unknown, EntryComments>): boolean {
-  return [...entries.values()].some(({ detached }) => detached.length > 0);
 }
 
 function createIdentity(element: unknown): unknown {

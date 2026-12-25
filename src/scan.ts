@@ -19,15 +19,13 @@ import {
   SLASH,
 } from './text.js';
 
-/** The comments of an element or property. In `detached` and `before`, an empty string is a blank line. */
+/** The comments of an element or property. */
 export interface EntryComments {
-  /** Lines between the previous entry and a blank line above this one. */
-  detached: string[];
-  /** Lines directly above. */
+  /** Lines above. An empty string is a blank line. */
   before: string[];
   /** Block comments in front of the entry in its line. */
   inline: string[];
-  /** Comments behind the entry in its line. Only the last one may be a line comment. */
+  /** Comments behind the entry in its line, or behind several entries with the same key. */
   after: string[];
 }
 
@@ -78,16 +76,8 @@ export function scan(text: string, allowTrailingComma: boolean): ScanResult {
   return { json: scanner.read(), commented: scanner.commented };
 }
 
-/** Adds a comment behind an entry. After a line comment, it becomes a part of that, or goes above if it has lines. */
-export function addAfter({ after, before }: EntryComments, comment: string): void {
-  const last = after.at(-1);
-  if (!last?.startsWith('//')) after.push(comment);
-  else if (comment.includes('\n')) before.push(comment);
-  else after[after.length - 1] = `${last} ${comment}`;
-}
-
 export function createEntryComments(): EntryComments {
-  return { detached: [], before: [], inline: [], after: [] };
+  return { before: [], inline: [], after: [] };
 }
 
 class Scanner {
@@ -206,7 +196,7 @@ class Scanner {
   }
 
   #readGapAroundComma(start: number, { comments, end: comma }: Trivia, place: number): number {
-    for (const { text } of takeSameLine(comments)) addAfter(this.#getEntry(place), text);
+    for (const { text } of takeSameLine(comments)) this.#getEntry(place).after.push(text);
     this.#passComma();
     const trivia = this.#readTrivia(comma + 1);
     if (!trivia) return -1;
@@ -235,7 +225,7 @@ class Scanner {
       const { header } = this.#getContainer(this.#depth);
       for (const { text } of sameLine) header.push(text);
     } else {
-      for (const { text } of sameLine) addAfter(this.#getEntry(previousPlace), text);
+      for (const { text } of sameLine) this.#getEntry(previousPlace).after.push(text);
     }
     pushAll(comments, trivia.comments);
 
@@ -248,9 +238,13 @@ class Scanner {
     } else {
       const isProperty = this.#openings[this.#depth] === OPENING_BRACE;
       const place = isProperty ? trivia.end : this.#getPlace(this.#depth);
-      const { before, detached, inline } = splitComments(comments, trivia.breaks);
-      if (previousPlace === undefined) pushAll(this.#getContainer(this.#depth).head, detached);
-      else pushAll(this.#getEntry(place).detached, detached);
+      const { before, inline } = splitComments(comments, trivia.breaks);
+      if (previousPlace === undefined) {
+        // What a blank line separates from the first entry stays at the top without it.
+        const headEnd = before.lastIndexOf('') + 1;
+        // A blank line before the first comment separates nothing.
+        if (headEnd > 1) pushAll(this.#getContainer(this.#depth).head, before.splice(0, headEnd));
+      }
       if (before.length + inline.length === 0) return;
       pushAll(this.#getEntry(place).before, before);
       pushAll(this.#getEntry(place).inline, inline);
@@ -362,10 +356,7 @@ function splitComments(comments: readonly Comment[], breaks: number): Omit<Entry
   }
   const lines = toLines(comments.slice(0, inlineStart));
   if (breaksBeforeEntry > 1) lines.push('');
-  // A blank line before the first comment separates nothing.
-  const detachedEnd = lines.lastIndexOf('') + 1;
-  const detached = detachedEnd > 1 ? lines.splice(0, detachedEnd) : [];
-  return { detached, before: lines, inline: comments.slice(inlineStart).map(({ text }) => text) };
+  return { before: lines, inline: comments.slice(inlineStart).map(({ text }) => text) };
 }
 
 function toLines(comments: readonly Comment[]): string[] {

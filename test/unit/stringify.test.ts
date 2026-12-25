@@ -79,9 +79,6 @@ test('keeps comments when objects change in place', () => {
 	 * Block
 	 */
 	"paths": { /* none */ },
-
-	// --- section ---
-
 	"nested": [
 		{ // first
 			"a": 1
@@ -109,20 +106,13 @@ test.each<[string, (elements: unknown[]) => void, string]>([
   expect(stringify(elements)).toBe(`[\n${expected}\n]`.replaceAll(/\n(?!\])/g, '\n  '));
 });
 
-test('keeps comments with a blank line below them where they are', () => {
+test('keeps comments with a blank line below them only at the top without the entry below', () => {
   const text = '[\n  // Head\n\n  "a",\n\n  // Section\n\n  "b"\n]';
   const elements = parse(text) as unknown[];
   elements.unshift('new');
   expect(stringify(elements)).toBe(text.replace('"a"', '"new",\n  "a"'));
-  elements.splice(0, 3, 'a', 'c');
-  expect(stringify(elements)).toBe(text.replace('"b"', '"c"'));
-  elements.splice(0, 2, 'd');
-  expect(stringify(elements)).toBe('[\n  // Head\n\n  // Section\n\n  "d"\n]');
-
-  const equalElements = parse('[\n  0,\n  1,\n\n  // Section\n\n  1\n]') as unknown[];
-  equalElements[0] = 9;
-  equalElements.push(2);
-  expect(stringify(equalElements)).toBe('[\n  9,\n  1,\n\n  // Section\n\n  1,\n  2\n]');
+  elements.splice(0, 3, 'c');
+  expect(stringify(elements)).toBe('[\n  // Head\n\n  "c"\n]');
 
   const emptyArray = parse('[\n  // Head\n]') as unknown[];
   emptyArray.push(1);

@@ -1,9 +1,9 @@
-import { groupIndices, matchInOrder } from './align.js';
+import { groupIndices } from './align.js';
 import type { ContainerComments } from './comments.js';
-import { getComments, getIdentity, getTextComments, hasDetached, isObject } from './comments.js';
+import { getComments, getIdentity, getTextComments, isObject } from './comments.js';
 import { assertFinite, toJsonValue } from './format.js';
 import type { EntryComments } from './scan.js';
-import { MAX_DEPTH, pushAll } from './text.js';
+import { MAX_DEPTH } from './text.js';
 
 export interface StringifyOptions {
   /** The number of spaces, or the spaces and tabs, that indent each level. Defaults to 2. */
@@ -12,8 +12,6 @@ export interface StringifyOptions {
 
 interface Entry {
   comments: EntryComments | undefined;
-  /** Comments between the previous entry and a blank line, including those of deleted entries. */
-  detached: readonly string[];
   text: string;
 }
 
@@ -24,7 +22,14 @@ interface Content {
   tail: readonly string[];
 }
 
-const NO_COMMENTS: ContainerComments = { header: [], head: [], entries: new Map(), tail: [], parsed: [] };
+const NO_COMMENTS: ContainerComments = {
+  header: [],
+  head: [],
+  entries: new Map(),
+  tail: [],
+  identities: new Map(),
+  elements: undefined,
+};
 
 /**
  * Writes the value as `JSON.stringify(value, undefined, 2)` does, with the comments of the arrays and objects in it that
@@ -39,7 +44,7 @@ export function stringify(value: unknown, options?: StringifyOptions): string {
   const comments = isObject(value) ? getTextComments(value) : undefined;
   if (!comments) return text;
   const entry = comments.entries.get(0);
-  const entries = [{ comments: entry, detached: [], text }];
+  const entries = [{ comments: entry, text }];
   return writeLines({ head: comments.head, entries, tail: comments.tail }, '').join('\n');
 }
 
@@ -104,67 +109,38 @@ class Writer {
 }
 
 /** Assigns the comments to the entries that `texts` has by their keys or indices. */
-// code-gauge-allow functionCognitiveComplexity -- both kinds of comments follow the same survivors.
 function placeComments(
-  { entries, head, parsed, tail }: ContainerComments,
+  comments: ContainerComments,
   texts: ReadonlyMap<unknown, string>,
   elements: readonly unknown[] | undefined
 ): Content {
-  const current = elements?.map((element) => getIdentity(element));
-  const indices = current && matchElements(parsed, current);
-  const indicesInOrder = current && hasDetached(entries) ? alignInOrder(parsed, current) : undefined;
-  const commentsByPlace = new Map<unknown, EntryComments>();
-  const detachedByPlace = new Map<unknown, readonly string[]>();
-  // Detached comments of deleted entries go behind the last entry before them that is still there, or else to the top.
-  const detachedByPreviousPlace = new Map<unknown, string[]>();
-  const newHead = [...head];
-  let orphans = newHead;
-  for (const [i, key] of parsed.entries()) {
-    const comments = entries.get(indices ? i : key);
-    const place = indices ? indices.get(i) : key;
-    if (comments && texts.has(place)) commentsByPlace.set(place, comments);
-    // Detached comments do not belong to the element, so that it may be any of several equal ones.
-    const position = place ?? indicesInOrder?.get(i);
-    if (texts.has(position)) {
-      if (comments) detachedByPlace.set(position, comments.detached);
-      orphans = [];
-      detachedByPreviousPlace.set(position, orphans);
-    } else if (comments) {
-      pushAll(orphans, comments.detached);
-    }
-  }
-
-  let carried: readonly string[] = [];
-  const written = Array.from(texts, ([place, text]): Entry => {
-    const detached = [...carried, ...(detachedByPlace.get(place) ?? [])];
-    carried = detachedByPreviousPlace.get(place) ?? [];
-    return { comments: commentsByPlace.get(place), detached, text };
-  });
-  return { head: newHead, entries: written, tail: [...carried, ...tail] };
+  const { entries, head, tail } = comments;
+  const commentsByPlace = elements ? matchElements(comments, elements) : entries;
+  const written = Array.from(texts, ([place, text]): Entry => ({ comments: commentsByPlace.get(place), text }));
+  return { head, entries: written, tail };
 }
 
 /**
- * Maps the indices of parsed elements to the current ones. In a changed array, only elements that are and were unique
- * have any, since nothing tells which of several equal ones the comments belong to.
+ * Returns the comments by the current indices of their elements. In a changed array, only elements that are and were
+ * unique have any, since nothing tells which of several equal ones the comments belong to.
  */
-function matchElements(parsed: readonly unknown[], current: readonly unknown[]): Map<number, number> {
-  if (parsed.length === 0) return new Map();
-  if (parsed.length === current.length && parsed.every((element, i) => element === current[i])) {
-    return new Map(parsed.map((_, i) => [i, i]));
-  }
+function matchElements(
+  { elements: parsed, entries, identities }: ContainerComments,
+  elements: readonly unknown[]
+): ReadonlyMap<unknown, EntryComments> {
+  if (entries.size === 0) return entries;
+  const current = elements.map((element) => getIdentity(element));
+  if (parsed?.length === current.length && parsed.every((element, i) => element === current[i])) return entries;
+
+  const parsedIndices = parsed && groupIndices(parsed);
   const currentIndices = groupIndices(current);
-  const result = new Map<number, number>();
-  for (const [element, [index, ...others]] of groupIndices(parsed)) {
-    const [currentIndex, ...currentOthers] = currentIndices.get(element) ?? [];
-    if (index === undefined || currentIndex === undefined || others.length + currentOthers.length > 0) continue;
-    result.set(index, currentIndex);
+  const result = new Map<unknown, EntryComments>();
+  for (const [index, identity] of identities) {
+    const indices = currentIndices.get(identity);
+    const isUnique = indices?.length === 1 && (parsedIndices?.get(identity)?.length ?? 1) === 1;
+    if (isUnique) result.set(indices[0], entries.get(index) as EntryComments);
   }
   return result;
-}
-
-/** Maps the indices of as many equal elements as possible without changing their order. */
-function alignInOrder(parsed: readonly unknown[], current: readonly unknown[]): Map<unknown, number> {
-  return new Map(matchInOrder(parsed, current).map((parsedIndex, index) => [parsedIndex, index]));
 }
 
 function writeLines({ entries, head, tail }: Content, indent: string): string[] {
@@ -176,12 +152,13 @@ function writeLines({ entries, head, tail }: Content, indent: string): string[] 
     }
   };
   addComments(head);
-  for (const [i, { comments, detached, text }] of entries.entries()) {
-    addComments(detached);
+  for (const [i, { comments, text }] of entries.entries()) {
     const content = i < entries.length - 1 ? `${text},` : text;
     if (comments) {
+      const { above, behind } = splitAfter(comments.after);
       addComments(comments.before);
-      const after = comments.after.map((comment) => indentComment(comment, indent));
+      addComments(above);
+      const after = behind.map((comment) => indentComment(comment, indent));
       lines.push(indent + [...comments.inline, content, ...after].join(' '));
     } else {
       lines.push(indent + content);
@@ -190,6 +167,17 @@ function writeLines({ entries, head, tail }: Content, indent: string): string[] 
   addComments(tail);
   if (lines.at(-1) === '') lines.pop();
   return lines;
+}
+
+/** Behind a line comment, others become a part of it, except that those with several lines go above. */
+function splitAfter(comments: readonly string[]): { above: string[]; behind: string[] } {
+  const lineCommentIndex = comments.findIndex((comment) => comment.startsWith('//'));
+  const isAbove = (comment: string, i: number): boolean =>
+    lineCommentIndex !== -1 && i > lineCommentIndex && comment.includes('\n');
+  return {
+    above: comments.filter((comment, i) => isAbove(comment, i)),
+    behind: comments.filter((comment, i) => !isAbove(comment, i)),
+  };
 }
 
 function indentComment(comment: string, indent: string): string {
