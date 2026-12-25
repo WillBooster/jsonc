@@ -1,5 +1,5 @@
-import type { Node } from './parse.js';
-import { findCommentEnd, skipWhitespace } from './parse.js';
+import { findCommentEnd, isBlank, isLineBreak, skipWhitespace } from './text.js';
+import type { Node } from './tree.js';
 
 /** How the text is written, so that new values look like the existing ones. */
 export interface Format {
@@ -23,14 +23,14 @@ export function detectFormat(text: string, root: Node | undefined, getLineIndent
 
     const outerIndent = getLineIndent(node.offset);
     let gapStart = node.offset + 1;
-    for (const { comma, offset, value } of node.entries) {
-      const indent = getIndent(getPlace(text.slice(gapStart, offset)));
-      gapStart = (comma ?? offset) + 1;
+    for (const { comma, offset, start } of node.entries) {
+      const indent = getIndent(getPlace(text.slice(gapStart, start)));
+      gapStart = (comma ?? start) + 1;
       if (indent?.startsWith(outerIndent)) indentUnit ??= indent.slice(outerIndent.length);
-      isSpaced ??= hasSpaceBefore(text, value.offset);
+      isSpaced ??= hasSpaceBefore(text, offset);
       if (indentUnit !== undefined && isSpaced !== undefined) break;
     }
-    for (let i = node.entries.length - 1; i >= 0; i--) nodes.push((node.entries[i] as { value: Node }).value);
+    for (let i = node.entries.length - 1; i >= 0; i--) nodes.push(node.entries[i] as Node);
   }
   return {
     lineBreak: /\r\n|\r|\n/.exec(text)?.[0] ?? '\n',
@@ -39,23 +39,26 @@ export function detectFormat(text: string, root: Node | undefined, getLineIndent
   };
 }
 
-/** Creates a function that returns the indentation of the line that an offset is in. */
+/**
+ * Creates a function that returns the indentation of the line that an offset is in. It remembers the last line, because
+ * many entries may share a long one.
+ */
 export function createIndentReader(text: string): (offset: number) => string {
-  let lines: { start: number; indent: string }[] | undefined;
+  const textStart = text.startsWith('\uFEFF') ? 1 : 0;
+  let start = 0;
+  let end = -1;
+  let indent = '';
   return (offset) => {
-    // Looking behind also finds the start of a line that follows an empty one.
-    lines ??= Array.from(text.matchAll(/(?<=^\uFEFF?|[\r\n])[\t ]*/g), ({ 0: indent, index }) => ({
-      start: index,
-      indent,
-    }));
-    let low = 0;
-    let high = lines.length;
-    while (high - low > 1) {
-      const middle = (low + high) >>> 1;
-      if ((lines[middle] as { start: number }).start <= offset) low = middle;
-      else high = middle;
+    if (offset < start || offset > end) {
+      start = offset;
+      while (start > textStart && !isLineBreak(text.codePointAt(start - 1))) start--;
+      end = offset;
+      while (end < text.length && !isLineBreak(text.codePointAt(end))) end++;
+      let indentEnd = start;
+      while (isBlank(text.charAt(indentEnd))) indentEnd++;
+      indent = text.slice(start, indentEnd);
     }
-    return lines[low]?.indent ?? '';
+    return indent;
   };
 }
 
@@ -87,10 +90,6 @@ function hasSpaceBefore(text: string, offset: number): boolean | undefined {
   return /[,:]/.test(text.charAt(start - 1)) ? start < offset : undefined;
 }
 
-export function isBlank(character: string): boolean {
-  return character === ' ' || character === '\t';
-}
-
 /** Writes the value in one line, or with each entry in its own line if the `indent` of the first line is given. */
 export function stringify(value: JsonValue, format: Format, indent?: string): string {
   if (typeof value !== 'object' || value === null) return JSON.stringify(value);
@@ -112,6 +111,24 @@ export function stringify(value: JsonValue, format: Format, indent?: string): st
 
 export function stringifyProperty(key: string, value: JsonValue, format: Format, indent?: string): string {
   return `${JSON.stringify(key)}:${getSpace(format)}${stringify(value, format, indent)}`;
+}
+
+/**
+ * Converts a value to what `JSON.stringify` writes for it as the property `key`, or undefined if that is nothing.
+ *
+ * @throws {TypeError} if a number is not finite.
+ */
+export function toJsonValue(value: unknown, key = ''): JsonValue | undefined {
+  const json = JSON.stringify({ [key]: value }, (_, nested: unknown) => {
+    if (typeof nested === 'number') assertFinite(nested);
+    return nested;
+  });
+  return Object.values(JSON.parse(json) as Record<string, JsonValue>)[0];
+}
+
+/** @throws {TypeError} if the number has no JSON. `JSON.stringify` would write `null` instead. */
+export function assertFinite(value: number): void {
+  if (!Number.isFinite(value)) throw new TypeError(`Cannot write ${value} in JSON.`);
 }
 
 export function getSpace(format: Format): string {

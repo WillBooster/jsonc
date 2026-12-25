@@ -1,7 +1,7 @@
 {
   "name": "@willbooster/jsonc",
   "version": "0.0.0-semantically-released",
-  "description": "Zero-dependency JSONC parser and comment-preserving editor written in TypeScript",
+  "description": "Zero-dependency JSONC parser, stringifier, and editor that keep comments, written in TypeScript",
   "keywords": [
     "comments",
     "json",

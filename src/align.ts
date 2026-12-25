@@ -5,6 +5,8 @@ export interface Source {
   index: number;
   /** Whether the element is no longer in the order of the others. */
   isMoved: boolean;
+  /** Whether both are equal, apart from the order of keys. */
+  isEqual: boolean;
 }
 
 /** With more pairs of equal elements than this, the match may be suboptimal, which keeps the time from growing quadratically. */
@@ -27,11 +29,11 @@ export function alignElements(oldValues: readonly unknown[], newValues: readonly
     if (newIndex !== undefined && newIndices.length === 1 && oldIndices.length === 1) sources[newIndex] = oldIndices[0];
   }
 
-  return newKeys.map((_, newIndex) => {
+  return newKeys.map((key, newIndex) => {
     const movedIndex = movedSources.get(newIndex);
-    if (movedIndex !== undefined) return { index: movedIndex, isMoved: true };
+    if (movedIndex !== undefined) return { index: movedIndex, isMoved: true, isEqual: true };
     const index = sources[newIndex];
-    return index === undefined ? undefined : { index, isMoved: false };
+    return index === undefined ? undefined : { index, isMoved: false, isEqual: oldKeys[index] === key };
   });
 }
 
@@ -131,8 +133,8 @@ function matchElsewhere(
   return result;
 }
 
-function groupIndices(keys: readonly string[], isIncluded: (index: number) => boolean): Map<string, number[]> {
-  const groups = new Map<string, number[]>();
+export function groupIndices<Key>(keys: readonly Key[], isIncluded: (index: number) => boolean): Map<Key, number[]> {
+  const groups = new Map<Key, number[]>();
   for (const [i, key] of keys.entries()) {
     if (isIncluded(i)) addTo(groups, key, i);
   }
@@ -150,6 +152,8 @@ function addTo<Key, Item>(groups: Map<Key, Item[]>, key: Key, item: Item): void 
  * they become an object whose keys are not in order.
  */
 function toComparable(value: unknown): string {
+  if (typeof value === 'string') return JSON.stringify(value);
+  if (typeof value !== 'object' || value === null) return String(value);
   return JSON.stringify(value, (_, nested: unknown) => {
     if (typeof nested === 'number' && !Number.isFinite(nested)) return { b: 0, a: 0 };
     return typeof nested === 'object' && nested !== null && !Array.isArray(nested)

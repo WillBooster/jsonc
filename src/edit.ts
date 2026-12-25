@@ -9,8 +9,8 @@ import {
   stringify,
   stringifyProperty,
 } from './format.js';
-import type { ContainerNode, Entry, Node } from './parse.js';
-import { findCommentEnd, skipWhitespace, toJs } from './parse.js';
+import { findCommentEnd, readKey, readKeyText, skipWhitespace } from './text.js';
+import type { Node } from './tree.js';
 
 /**
  * An entry to write: an existing one with its new text, or a new one with its value. The existing ones are in their
@@ -75,7 +75,7 @@ export class Editor {
    */
   update(node: Node, value: JsonValue, isMultiline: boolean): string {
     if (node.kind === 'scalar') {
-      if (node.value === value) return this.#slice(node);
+      if (JSON.parse(this.#slice(node)) === value) return this.#slice(node);
     } else if (typeof value === 'object' && value !== null && Array.isArray(value) === (node.kind === 'array')) {
       const items = Array.isArray(value) ? this.#toElements(node, value) : this.#toProperties(node, value);
       return this.#render(node, items, isMultiline);
@@ -83,12 +83,12 @@ export class Editor {
     return stringify(value, this.#format, isMultiline ? this.#getLineIndent(node.offset) : undefined);
   }
 
-  append(node: ContainerNode, key: string | undefined, value: JsonValue, isMultiline: boolean): string {
+  append(node: Node, key: string | undefined, value: JsonValue, isMultiline: boolean): string {
     const items = node.entries.map((entry, index): Item => ({ index, body: this.#sliceEntry(entry) }));
     return this.#render(node, [...items, { index: undefined, key, value }], isMultiline);
   }
 
-  remove(node: ContainerNode, isRemoved: (entry: Entry) => boolean): string {
+  remove(node: Node, isRemoved: (entry: Node) => boolean): string {
     const items = node.entries.flatMap((entry, index): Item[] =>
       isRemoved(entry) ? [] : [{ index, body: this.#sliceEntry(entry) }]
     );
@@ -100,21 +100,24 @@ export class Editor {
     return hasLineBreak(this.#slice(node));
   }
 
-  #toElements(node: ContainerNode, values: readonly JsonValue[]): Item[] {
-    const sources = alignElements(toJs(node) as unknown[], values);
+  #toElements(node: Node, values: readonly JsonValue[]): Item[] {
+    const sources = alignElements(JSON.parse(this.#toJson(node)) as unknown[], values);
     const spansLines = this.spansLines(node);
     return values.map((value, i): Item => {
       const source = sources[i];
       if (!source) return { index: undefined, key: undefined, value };
-      return { ...source, body: this.#updateEntry(node.entries[source.index] as Entry, value, spansLines) };
+      const entry = node.entries[source.index] as Node;
+      const body = source.isEqual ? this.#sliceEntry(entry) : this.#updateEntry(entry, value, spansLines);
+      return { index: source.index, isMoved: source.isMoved, body };
     });
   }
 
   /** Keeps the order of the existing properties, and puts each new one behind the one it follows in `values`. */
-  #toProperties(node: ContainerNode, values: Record<string, JsonValue>): Item[] {
+  #toProperties(node: Node, values: Record<string, JsonValue>): Item[] {
     const spansLines = this.spansLines(node);
+    const keys = node.entries.map(({ start }) => readKey(this.#text, start));
     // The last one of duplicate keys counts.
-    const indices = new Map(node.entries.map(({ key }, index) => [key as string, index]));
+    const indices = new Map(keys.map((key, index) => [key, index]));
     const additions = new Map<number, Item[]>();
     let previousIndex = -1;
     for (const [key, value] of Object.entries(values)) {
@@ -131,7 +134,7 @@ export class Editor {
 
     const groups = [additions.get(-1) ?? []];
     for (const [index, entry] of node.entries.entries()) {
-      const key = entry.key as string;
+      const key = keys[index] as string;
       if (Object.hasOwn(values, key)) {
         const isEffective = indices.get(key) === index;
         const body = isEffective
@@ -144,17 +147,17 @@ export class Editor {
     return groups.flat();
   }
 
-  #updateEntry(entry: Entry, value: JsonValue, isMultiline: boolean): string {
-    return this.#text.slice(entry.offset, entry.value.offset) + this.update(entry.value, value, isMultiline);
+  #updateEntry(entry: Node, value: JsonValue, isMultiline: boolean): string {
+    return this.#text.slice(entry.start, entry.offset) + this.update(entry, value, isMultiline);
   }
 
   // code-gauge-allow functionCognitiveComplexity -- both kinds of items advance the same position in the old entries.
-  #render(node: ContainerNode, items: readonly Item[], isMultiline: boolean): string {
+  #render(node: Node, items: readonly Item[], isMultiline: boolean): string {
     const lastEntry = node.entries.at(-1);
     if (!lastEntry) return this.#fill(node, items, isMultiline);
 
     const { chunks, header, tail } = this.#readLayout(node);
-    const valueIndent = this.spansLines(node) ? this.#getLineIndent(lastEntry.offset) : undefined;
+    const valueIndent = this.spansLines(node) ? this.#getLineIndent(lastEntry.start) : undefined;
     const pieces: Piece[] = [];
     const keptIndices = new Set(items.map((item) => (item.isMoved ? undefined : item.index)));
     let nextIndex = 0;
@@ -214,7 +217,7 @@ export class Editor {
   }
 
   /** Writes a container without entries. Its comments stay above the new entries. */
-  #fill(node: ContainerNode, items: readonly Item[], isMultiline: boolean): string {
+  #fill(node: Node, items: readonly Item[], isMultiline: boolean): string {
     if (items.length === 0) return this.#slice(node);
 
     const { header, tail } = this.#readLayout(node);
@@ -262,13 +265,7 @@ export class Editor {
   }
 
   // code-gauge-allow functionCognitiveComplexity -- the place of a comma depends on all that surrounds it.
-  #join(
-    node: ContainerNode,
-    header: string,
-    pieces: readonly Piece[],
-    tail: string,
-    hasTrailingComma: boolean
-  ): string {
+  #join(node: Node, header: string, pieces: readonly Piece[], tail: string, hasTrailingComma: boolean): string {
     let output = header;
     let previousComments = header;
     for (const [i, { after, before, beforeComma, body, loose }] of pieces.entries()) {
@@ -286,24 +283,24 @@ export class Editor {
     return output + this.#breakAfterLineComment(previousComments, tail, node, '');
   }
 
-  #breakAfterLineComment(comments: string, following: string, node: ContainerNode, indentUnit: string): string {
+  #breakAfterLineComment(comments: string, following: string, node: Node, indentUnit: string): string {
     if (!endsWithLineComment(comments) || startsWithLineBreak(following)) return following;
     return this.#format.lineBreak + this.#getLineIndent(node.offset) + indentUnit + following.trimStart();
   }
 
-  #readLayout(node: ContainerNode): Layout {
+  #readLayout(node: Node): Layout {
     const layout: Layout = { header: '', chunks: [], tail: '' };
     let gapStart = node.offset + 1;
     let previous: Chunk | undefined;
-    for (const { comma, offset, value } of node.entries) {
-      const { sameLine, ...gap } = splitGap(this.#text.slice(gapStart, offset), false);
+    for (const { comma, end, start } of node.entries) {
+      const { sameLine, ...gap } = splitGap(this.#text.slice(gapStart, start), false);
       if (previous) previous.after = sameLine;
       else layout.header = sameLine;
-      const trailing = this.#text.slice(value.end, comma ?? value.end);
+      const trailing = this.#text.slice(end, comma ?? end);
       const { sameLine: beforeComma } = splitGap(trailing, true);
       previous = { ...gap, beforeComma, loose: trailing.slice(beforeComma.length), after: '' };
       layout.chunks.push(previous);
-      gapStart = comma === undefined ? value.end : comma + 1;
+      gapStart = comma === undefined ? end : comma + 1;
     }
     const { detached, before, sameLine } = splitGap(this.#text.slice(gapStart, node.end - 1), true);
     if (previous) previous.after = sameLine;
@@ -312,8 +309,16 @@ export class Editor {
     return layout;
   }
 
-  #sliceEntry(entry: Entry): string {
-    return this.#text.slice(entry.offset, entry.value.end);
+  #sliceEntry(entry: Node): string {
+    return this.#text.slice(entry.start, entry.end);
+  }
+
+  /** Returns the JSON of the node. Unlike `parse`, this does not collect the comments, which only slow down edits. */
+  #toJson(node: Node): string {
+    if (node.kind === 'scalar') return this.#slice(node);
+    if (node.kind === 'array') return `[${node.entries.map((entry) => this.#toJson(entry)).join(',')}]`;
+    const properties = node.entries.map((entry) => `${readKeyText(this.#text, entry.start)}:${this.#toJson(entry)}`);
+    return `{${properties.join(',')}}`;
   }
 
   #slice(node: Node): string {
@@ -352,7 +357,7 @@ function splitGap(
   };
 }
 
-function getBrackets(node: ContainerNode): readonly [opening: string, closing: string] {
+function getBrackets(node: Node): readonly [opening: string, closing: string] {
   return node.kind === 'array' ? ['[', ']'] : ['{', '}'];
 }
 

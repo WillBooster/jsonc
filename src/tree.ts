@@ -1,0 +1,223 @@
+import { createError } from './error.js';
+import type { JsoncParseError } from './error.js';
+import {
+  BACKSLASH,
+  BYTE_ORDER_MARK,
+  CLOSING_BRACE,
+  CLOSING_BRACKET,
+  COLON,
+  COMMA,
+  findCommentEnd,
+  MAX_DEPTH,
+  OPENING_BRACE,
+  OPENING_BRACKET,
+  QUOTE,
+  readKey,
+  skipWhitespace,
+  SLASH,
+  SPACE,
+} from './text.js';
+
+const NUMBER = /-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/y;
+const LITERAL = /true|false|null/y;
+const ESCAPE = /\\(?:["\\/bfnrt]|u[\dA-Fa-f]{4})/y;
+const NO_ENTRIES: readonly Node[] = [];
+
+export interface ParseOptions {
+  /** Accepts a comma after the last element or property. Defaults to `true`. */
+  allowTrailingComma?: boolean;
+  /**
+   * Throws if an object has the same key twice. Defaults to `false`, which keeps the last value as `JSON.parse` does.
+   */
+  uniqueKeys?: boolean;
+}
+
+/** The root value, an element of an array, or a property of an object. */
+export interface Node {
+  kind: 'scalar' | 'object' | 'array';
+  /** The offset of the key, or of the value if there is none. */
+  start: number;
+  /** Whether the key has escape sequences. */
+  isKeyEscaped: boolean;
+  /** The offset of the value. */
+  offset: number;
+  /** The end of the value. */
+  end: number;
+  /** The offset of the comma after the value. */
+  comma: number | undefined;
+  /** The elements or properties. Always empty for a scalar. */
+  entries: readonly Node[];
+}
+
+/**
+ * Checks the text and returns its value with positions, or undefined if it holds only whitespace and comments.
+ *
+ * @param depth The number of arrays and objects around the text.
+ */
+export function parseTree(text: string, options: ParseOptions = {}, depth = 0): Node | undefined {
+  return new Parser(text, options).read(depth);
+}
+
+/** Moves all that starts or ends behind `offset`, which must be the end of a value. */
+export function shift(node: Node, offset: number, distance: number): void {
+  if (node.start >= offset) node.start += distance;
+  if (node.offset >= offset) node.offset += distance;
+  if (node.end > offset) node.end += distance;
+  if (node.comma !== undefined && node.comma >= offset) node.comma += distance;
+  for (const entry of node.entries) {
+    if ((entry.comma ?? entry.end) >= offset) shift(entry, offset, distance);
+  }
+}
+
+/** Creates a function that finds the properties with a key, without reading the keys that have no escape sequences. */
+export function createKeyMatcher(text: string, key: string): (property: Node) => boolean {
+  const hasQuote = key.includes('"');
+  return ({ isKeyEscaped, start }) => {
+    if (isKeyEscaped) return readKey(text, start) === key;
+    if (hasQuote || text.codePointAt(start + key.length + 1) !== QUOTE) return false;
+    // Backward, since similar keys mostly differ at the end. This is several times as fast as `startsWith` in V8.
+    let i = key.length - 1;
+    while (i >= 0 && text.codePointAt(start + i + 1) === key.codePointAt(i)) i--;
+    return i < 0;
+  };
+}
+
+class Parser {
+  readonly #text: string;
+  readonly #allowTrailingComma: boolean;
+  readonly #uniqueKeys: boolean;
+  #position: number;
+
+  constructor(text: string, { allowTrailingComma = true, uniqueKeys = false }: ParseOptions) {
+    this.#text = text;
+    this.#allowTrailingComma = allowTrailingComma;
+    this.#uniqueKeys = uniqueKeys;
+    this.#position = text.codePointAt(0) === BYTE_ORDER_MARK ? 1 : 0;
+  }
+
+  read(depth: number): Node | undefined {
+    this.#skipTrivia();
+    if (this.#position === this.#text.length) return undefined;
+    const root = this.#readValue(this.#position, false, depth + 1);
+    this.#skipTrivia();
+    if (this.#position < this.#text.length) throw this.#unexpected('the end of the text');
+    return root;
+  }
+
+  #readValue(start: number, isKeyEscaped: boolean, depth: number): Node {
+    const offset = this.#position;
+    const code = this.#text.codePointAt(offset);
+    let kind: Node['kind'] = 'scalar';
+    let entries = NO_ENTRIES;
+    if (code === OPENING_BRACE) {
+      kind = 'object';
+      entries = this.#readEntries(kind, CLOSING_BRACE, depth);
+    } else if (code === OPENING_BRACKET) {
+      kind = 'array';
+      entries = this.#readEntries(kind, CLOSING_BRACKET, depth);
+    } else if (code === QUOTE) {
+      this.#skipString();
+    } else {
+      this.#skipNumberOrLiteral();
+    }
+    return { kind, start, isKeyEscaped, offset, end: this.#position, comma: undefined, entries };
+  }
+
+  // code-gauge-allow functionCognitiveComplexity -- arrays and objects share one loop.
+  #readEntries(kind: 'object' | 'array', closingCode: number, depth: number): Node[] {
+    if (depth > MAX_DEPTH) throw createError(this.#text, this.#position, `Nested more than ${MAX_DEPTH} levels deep`);
+
+    const entries: Node[] = [];
+    const keys = this.#uniqueKeys && kind === 'object' ? new Set<string>() : undefined;
+    let previous: Node | undefined;
+    this.#position++;
+    this.#skipTrivia();
+    while (this.#text.codePointAt(this.#position) !== closingCode) {
+      if (previous && previous.comma === undefined) {
+        throw this.#unexpected(`"," or ${kind === 'object' ? '"}"' : '"]"'}`);
+      }
+
+      const start = this.#position;
+      const isKeyEscaped = kind === 'object' && this.#skipKey(keys);
+      previous = this.#readValue(start, isKeyEscaped, depth + 1);
+      entries.push(previous);
+      this.#skipTrivia();
+      if (this.#text.codePointAt(this.#position) !== COMMA) continue;
+
+      previous.comma = this.#position++;
+      this.#skipTrivia();
+      if (!this.#allowTrailingComma && this.#text.codePointAt(this.#position) === closingCode) {
+        throw createError(this.#text, previous.comma, 'Unexpected trailing comma');
+      }
+    }
+    this.#position++;
+    return entries;
+  }
+
+  /** Returns whether the key has escape sequences. */
+  #skipKey(keys: Set<string> | undefined): boolean {
+    if (this.#text.codePointAt(this.#position) !== QUOTE) throw this.#unexpected('a double-quoted key');
+    const offset = this.#position;
+    const isEscaped = this.#skipString();
+    if (keys) {
+      const key = readKey(this.#text, offset);
+      if (keys.has(key)) throw createError(this.#text, offset, `Duplicate key ${JSON.stringify(key)}`);
+      keys.add(key);
+    }
+    this.#skipTrivia();
+    if (this.#text.codePointAt(this.#position) !== COLON) throw this.#unexpected('":"');
+    this.#position++;
+    this.#skipTrivia();
+    return isEscaped;
+  }
+
+  /** Returns whether the string has escape sequences. */
+  #skipString(): boolean {
+    const start = this.#position;
+    let position = start + 1;
+    let hasEscape = false;
+    for (;;) {
+      const code = this.#text.codePointAt(position);
+      if (code === QUOTE) break;
+      if (code === undefined) throw createError(this.#text, start, 'Unterminated string');
+      if (code < SPACE) throw createError(this.#text, position, 'Unescaped control character in a string');
+      if (code === BACKSLASH) {
+        ESCAPE.lastIndex = position;
+        if (!ESCAPE.test(this.#text)) throw createError(this.#text, position, 'Invalid escape sequence');
+        position = ESCAPE.lastIndex;
+        hasEscape = true;
+      } else {
+        position++;
+      }
+    }
+    this.#position = position + 1;
+    return hasEscape;
+  }
+
+  #skipNumberOrLiteral(): void {
+    for (const pattern of [NUMBER, LITERAL]) {
+      pattern.lastIndex = this.#position;
+      if (!pattern.test(this.#text)) continue;
+      this.#position = pattern.lastIndex;
+      return;
+    }
+    throw this.#unexpected('a value');
+  }
+
+  #skipTrivia(): void {
+    for (;;) {
+      this.#position = skipWhitespace(this.#text, this.#position);
+      if (this.#text.codePointAt(this.#position) !== SLASH) return;
+      const end = findCommentEnd(this.#text, this.#position);
+      if (end === undefined) throw this.#unexpected('a comment');
+      if (end === -1) throw createError(this.#text, this.#position, 'Unterminated comment');
+      this.#position = end;
+    }
+  }
+
+  #unexpected(expected: string): JsoncParseError {
+    const code = this.#text.codePointAt(this.#position);
+    const found = code === undefined ? 'the text ended' : `found ${JSON.stringify(String.fromCodePoint(code))}`;
+    return createError(this.#text, this.#position, `Expected ${expected} but ${found}`);
+  }
+}

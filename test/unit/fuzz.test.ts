@@ -2,8 +2,7 @@ import type { ParseError } from 'jsonc-parser';
 import { parse as parseWithOracle } from 'jsonc-parser';
 import { expect, test } from 'vitest';
 
-import type { JsoncDocument } from '../../src/index.js';
-import { JsoncParseError, parse, parseDocument } from '../../src/index.js';
+import { JsoncParseError, parse, parseDocument, stringify } from '../../src/index.js';
 import type { Random } from '../helpers/random.js';
 import { createRandom } from '../helpers/random.js';
 
@@ -109,6 +108,29 @@ test(
 );
 
 test(
+  'stringify keeps all values and comments, and its output stays the same when parsed and written again',
+  () => {
+    const random = createRandom(5);
+    for (let i = 0; i < CASE_COUNT * 2; i++) {
+      let id = 0;
+      const text = writeValue(random, [createValue(random, 3)], () => `<${id++}>`);
+      const value = parse(text);
+      const written = stringify(value);
+      const message = JSON.stringify({ text, written });
+      expect(parse(written), message).toEqual(value);
+      expect(stringify(parse(written)), message).toBe(written);
+      const ids = Array.from({ length: id }, (_, index) => `<${index}>`).filter((mark) => text.includes(mark));
+      const lostIds = ids.filter((mark) => !written.includes(mark));
+      expect(lostIds, message).toEqual([]);
+
+      const changed = change(random, value);
+      expect(parse(stringify(changed)), message).toEqual(changed);
+    }
+  },
+  TIMEOUT
+);
+
+test(
   'comments stay with their elements',
   () => {
     const random = createRandom(4);
@@ -116,35 +138,40 @@ test(
       const ids = Array.from({ length: random.integer(6) }, (_, id) => id);
       const text = writeCommentedArray(random, ids);
       const document = parseDocument(text);
-      const values = ids.filter(() => random.integer(3) > 0);
-      document.setIn([], values);
-      expectOwnComments(document, values, text);
+      const values = parse(text) as number[];
+      const expectOwnCommentsEverywhere = (): void => {
+        document.setIn([], values);
+        expect(document.toJS()).toEqual(values);
+        expectOwnComments(random, document.toString(), values, text);
+        expectOwnComments(random, stringify(values), values, text);
+      };
+      for (let j = random.integer(4); j > 0; j--) values.splice(random.integer(values.length + 1), 1);
+      expectOwnCommentsEverywhere();
       if (random.pick([true, false])) values.sort(() => random.integer(3) - 1);
       for (let j = random.integer(3); j > 0; j--) values.splice(random.integer(values.length + 1), 0, 100 + j);
-      document.setIn([], values);
-      expect(document.toJS()).toEqual(values);
-      expectOwnComments(document, values, text);
-
-      while (values.length > 0) {
-        const index = random.integer(values.length);
-        values.splice(index, 1);
-        document.delete(index);
-        expectOwnComments(document, values, text);
-      }
+      expectOwnCommentsEverywhere();
     }
   },
   TIMEOUT
 );
 
-function expectOwnComments(document: JsoncDocument, values: number[], text: string): void {
-  const comments = document.getComments().map((comment) => comment.text);
-  const expected = values.flatMap((id) => comments.filter((comment) => comment.includes(`<${id}>`)));
-  const message = JSON.stringify({ text, result: document.toString() });
-  expect(comments, message).toEqual(expected);
-  for (const id of values.filter((value) => value < 100)) {
-    expect(comments.filter((comment) => comment.includes(`<${id}>`)).length, message).toBe(
-      text.split(`<${id}>`).length - 1
-    );
+/** Deletes the elements one by one, which shows that the comments are not only in order but next to their elements. */
+function expectOwnComments(random: Random, result: string, values: readonly number[], text: string): void {
+  const document = parseDocument(result);
+  const message = JSON.stringify({ text, result });
+  expect(document.toJS(), message).toEqual(values);
+  for (let remaining = values; ;) {
+    const comments = document.getComments().map((comment) => comment.text);
+    const expected = remaining.flatMap((id) => comments.filter((comment) => comment.includes(`<${id}>`)));
+    expect(comments, message).toEqual(expected);
+    for (const id of remaining.filter((value) => value < 100)) {
+      const count = comments.filter((comment) => comment.includes(`<${id}>`)).length;
+      expect(count, message).toBe(text.split(`<${id}>`).length - 1);
+    }
+    if (remaining.length === 0) break;
+    const index = random.integer(remaining.length);
+    remaining = remaining.toSpliced(index, 1);
+    document.delete(index);
   }
 }
 
@@ -191,12 +218,15 @@ function change(random: Random, value: unknown): unknown {
   return Object.fromEntries(entries.map(([key, child]) => [key, random.pick([child, change(random, child)])]));
 }
 
-/** Writes the value with random whitespace, comments, trailing commas, and duplicate keys. */
-function writeValue(random: Random, value: unknown): string {
+/** Writes the value with random whitespace, comments, trailing commas, and duplicate keys unless comments are given. */
+function writeValue(random: Random, value: unknown, createComment?: () => string): string {
   const lineBreak = random.pick(LINE_BREAKS);
   const gap = (): string => {
-    const parts = [' ', lineBreak, `${lineBreak}  `, '\t', '/* c */', `// c${lineBreak}`, `/* c${lineBreak} */`];
-    return random.pick([true, false]) ? '' : random.text(parts, 3);
+    if (random.pick([true, false])) return '';
+    const comment = createComment?.() ?? 'c';
+    const parts = [`/* ${comment} */`, `// ${comment}${lineBreak}`, `/* ${comment}${lineBreak} */`];
+    const spaces = [' ', lineBreak, `${lineBreak}  `, '\t'];
+    return random.text(spaces, 2) + random.pick(['', ...parts]) + random.text(spaces, 2);
   };
   const write = (child: unknown): string => gap() + writeBare(child) + gap();
   const writeBare = (child: unknown): string => {
@@ -205,7 +235,8 @@ function writeValue(random: Random, value: unknown): string {
     const entries = isArray
       ? child.map((element) => write(element))
       : Object.entries(child).map(([key, element]) => `${gap()}${JSON.stringify(key)}${gap()}:${write(element)}`);
-    if (!isArray && random.integer(4) === 0) entries.unshift(...entries.slice(0, 1));
+    // Comments in overridden values are lost.
+    if (!isArray && !createComment && random.integer(4) === 0) entries.unshift(...entries.slice(0, 1));
     const content = entries.join(',') + (entries.length > 0 && random.pick([true, false]) ? `,${gap()}` : gap());
     return isArray ? `[${content}]` : `{${content}}`;
   };

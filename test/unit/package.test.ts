@@ -10,14 +10,14 @@ const consumerDirPath = path.join(rootDirPath, '.tmp/test-package');
 const PROGRAM = `
 const document = parseDocument('{"a":1}// b');
 document.set('a', [2]);
-process.stdout.write(document + JSON.stringify(parse('[1,]')));
+process.stdout.write(document + JSON.stringify(parse('[1,]')) + stringify(parse('[/**/]')));
 try {
   parse('"');
 } catch (error) {
   process.stdout.write(String(error instanceof JsoncParseError));
 }
 `;
-const PROGRAM_OUTPUT = '{"a":[2]}// b[1]true';
+const PROGRAM_OUTPUT = '{"a":[2]}// b[1][ /**/ ]true';
 
 beforeAll(() => {
   const packageDirPath = path.join(consumerDirPath, 'node_modules/@willbooster/jsonc');
@@ -35,7 +35,7 @@ afterAll(() => {
 });
 
 test.each(['node', 'bun'])('the published package runs in %s as ESM and CommonJS', (runtime) => {
-  const names = '{ JsoncParseError, parse, parseDocument }';
+  const names = '{ JsoncParseError, parse, parseDocument, stringify }';
   fs.writeFileSync(path.join(consumerDirPath, 'main.mjs'), `import ${names} from '@willbooster/jsonc';${PROGRAM}`);
   fs.writeFileSync(path.join(consumerDirPath, 'main.cjs'), `const ${names} = require('@willbooster/jsonc');${PROGRAM}`);
   expect(run(runtime, ['main.mjs'], consumerDirPath)).toBe(PROGRAM_OUTPUT);
@@ -45,12 +45,14 @@ test.each(['node', 'bun'])('the published package runs in %s as ESM and CommonJS
 test('the published types resolve', () => {
   fs.writeFileSync(
     path.join(consumerDirPath, 'types.ts'),
-    `import type { JsoncComment, JsoncDocument, JsoncPath, ParseOptions } from '@willbooster/jsonc';
-import { parse, parseDocument } from '@willbooster/jsonc';
+    `import type { JsoncComment, JsoncDocument, JsoncPath, ParseOptions, StringifyOptions } from '@willbooster/jsonc';
+import { parse, parseDocument, stringify } from '@willbooster/jsonc';
 
 const options: ParseOptions = { allowTrailingComma: false, uniqueKeys: true };
 const path = ['a', 0] as const satisfies JsoncPath;
 export const document: JsoncDocument = parseDocument('{}', options);
+const stringifyOptions: StringifyOptions = { indent: 4 };
+export const text: string = stringify({}, stringifyOptions);
 export const comments: JsoncComment[] = document.getComments(path);
 // @ts-expect-error -- The value is unknown until it is validated.
 export const value: object = parse('{}');
