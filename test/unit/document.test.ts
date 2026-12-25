@@ -228,10 +228,10 @@ test.each<[string, string, (document: JsoncDocument) => void, string]>([
   ],
   ['changes the last one of duplicate keys', '{"a":1,"a":2}', (d) => d.set('a', 3), '{"a":1,"a":3}'],
   [
-    'follows the spacing of compact objects in their own lines',
-    '[\n  {"a":1},\n  {"a":2}\n]',
-    (d) => d.setIn([0, 'b'], 3),
-    '[\n  {"a":1,"b":3},\n  {"a":2}\n]',
+    'follows the spacing of compact values between commented and wrapped ones',
+    '[\n  [\n    1,\n    2,3],\n  /* b */ {"a":\n    1,"b":2}\n]',
+    (d) => d.setIn([1, 'c'], 3),
+    '[\n  [\n    1,\n    2,3],\n  /* b */ {"a":\n    1,"b":2,"c":3}\n]',
   ],
   ['deletes all duplicate keys', '{"a":1,"b":0,"a":2}', (d) => d.delete('a'), '{"b":0}'],
   [

@@ -20,16 +20,13 @@ export function detectFormat(text: string, root: Node | undefined, getLineIndent
     const node = nodes.pop() as Node;
     if (node.kind === 'scalar') continue;
 
-    const [first, second] = node.entries;
+    const [first] = node.entries;
     const indent = first && getOwnLineIndent(text, first.offset);
     if (indent !== undefined) {
       const outerIndent = getLineIndent(node.offset);
       if (indent.startsWith(outerIndent)) indentUnit ??= indent.slice(outerIndent.length);
     }
-    const spacedOffset = node.kind === 'object' ? first?.value.offset : second?.offset;
-    if (spacedOffset !== undefined && getOwnLineIndent(text, spacedOffset) === undefined) {
-      isSpaced ??= isBlank(text.charAt(spacedOffset - 1));
-    }
+    for (const { value } of node.entries) isSpaced ??= hasSpaceBefore(text, value.offset);
     for (let i = node.entries.length - 1; i >= 0; i--) nodes.push((node.entries[i] as { value: Node }).value);
   }
   return {
@@ -61,9 +58,20 @@ export function createIndentReader(text: string): (offset: number) => string {
 
 /** The indentation before `offset`, or undefined if anything else precedes it in its line. */
 function getOwnLineIndent(text: string, offset: number): string | undefined {
+  const start = getBlankStart(text, offset);
+  return /[\r\n]/.test(text.charAt(start - 1)) ? text.slice(start, offset) : undefined;
+}
+
+/** Whether blanks separate a value from the colon or comma before it, or undefined if anything else does. */
+function hasSpaceBefore(text: string, offset: number): boolean | undefined {
+  const start = getBlankStart(text, offset);
+  return /[,:]/.test(text.charAt(start - 1)) ? start < offset : undefined;
+}
+
+function getBlankStart(text: string, offset: number): number {
   let start = offset;
   while (start > 0 && isBlank(text.charAt(start - 1))) start--;
-  return /[\r\n]/.test(text.charAt(start - 1)) ? text.slice(start, offset) : undefined;
+  return start;
 }
 
 export function isBlank(character: string): boolean {
