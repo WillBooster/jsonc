@@ -195,6 +195,12 @@ test.each<[string, string, (document: JsoncDocument) => void, string]>([
     (d) => d.delete(0),
     '[\n  "b",\n  "c"\n]',
   ],
+  [
+    'keeps the lines of grouped elements',
+    '[\n  1,\n  2, 3,\n  4, 5\n]',
+    (d) => d.setIn([], [1, 3, 5]),
+    '[\n  1,\n  3,\n  5\n]',
+  ],
   ['ignores spaces at the end of lines', '[\n  1, \n  2 \n]', (d) => d.set(2, 3), '[\n  1, \n  2, \n  3\n]'],
   [
     'keeps a detached comment above the property that replaces the one below it',

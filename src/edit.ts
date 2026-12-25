@@ -228,21 +228,20 @@ export class Editor {
   /** Returns what precedes the existing entry `index` when those from `deletedStart` before it are deleted. */
   #closeGap(chunks: readonly Chunk[], deletedStart: number, index: number, isFirst: boolean): string {
     const { before, detached } = chunks[index] as Chunk;
-    const kept = joinDetached(chunks.slice(deletedStart, index));
-    if (kept.trim() !== '') {
-      if (startsWithLineBreak(detached + before)) return kept + detached + before;
-      // The blank line that separates the kept comments ends in the text before the deleted entry.
-      const separated = chunks.slice(deletedStart, index).findLast((chunk) => chunk.detached.trim() !== '') as Chunk;
-      return kept + getLeadingWhitespace(separated.before) + before.trimStart();
+    const deleted = chunks.slice(deletedStart, index);
+    const joined = joinDetached(deleted);
+    const kept = isFirst && joined.trim() === '' ? '' : joined;
+    if (startsWithLineBreak(detached + before)) {
+      if (kept.trim() !== '') return kept + detached + before;
+      return (isFirst && index > 0 && detached.trim() === '' ? '' : detached || kept) + before;
     }
-    if (!isFirst) {
-      // The first entry has no space before it if it follows the opening bracket.
-      if (index === 0 && !startsWithLineBreak(before)) return detached + getSpace(this.#format) + before.trimStart();
-      return (detached || kept) + before;
-    }
-    if (index === 0 || detached.trim() !== '') return detached + before;
-    if (startsWithLineBreak(before)) return before;
-    return getLeadingWhitespace((chunks[0] as Chunk).before) + before.trimStart();
+
+    // An entry within a line takes over the start of the line if that is deleted.
+    const lineStart = deleted.findLast((chunk) => startsWithLineBreak(chunk.before));
+    if (lineStart) return kept + getLeadingWhitespace(lineStart.before) + before.trimStart();
+    if (isFirst) return getLeadingWhitespace((chunks[0] as Chunk).before) + before.trimStart();
+    // The first entry has no space before it if it follows the opening bracket.
+    return index === 0 ? getSpace(this.#format) + before.trimStart() : before;
   }
 
   #join(
