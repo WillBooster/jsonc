@@ -108,8 +108,11 @@ function readParsed(value: object, entries: ReadonlyMap<unknown, EntryComments>)
   if (entries.size === 0) return [];
   if (Array.isArray(value)) return value.map((element) => createIdentity(element));
   // Only detached comments depend on the order of all keys.
-  const hasDetached = [...entries.values()].some(({ detached }) => detached.length > 0);
-  return hasDetached ? Object.keys(value) : [...entries.keys()];
+  return hasDetached(entries) ? Object.keys(value) : [...entries.keys()];
+}
+
+export function hasDetached(entries: ReadonlyMap<unknown, EntryComments>): boolean {
+  return [...entries.values()].some(({ detached }) => detached.length > 0);
 }
 
 function createIdentity(element: unknown): unknown {

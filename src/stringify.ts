@@ -1,6 +1,6 @@
 import { groupIndices, matchInOrder } from './align.js';
 import type { ContainerComments } from './comments.js';
-import { getComments, getIdentity, getTextComments, isObject } from './comments.js';
+import { getComments, getIdentity, getTextComments, hasDetached, isObject } from './comments.js';
 import { assertFinite, toJsonValue } from './format.js';
 import type { EntryComments } from './scan.js';
 import { MAX_DEPTH, pushAll } from './text.js';
@@ -112,7 +112,7 @@ function placeComments(
 ): Content {
   const current = elements?.map((element) => getIdentity(element));
   const indices = current && matchElements(parsed, current);
-  const indicesInOrder = current && alignInOrder(parsed, current);
+  const indicesInOrder = current && hasDetached(entries) ? alignInOrder(parsed, current) : undefined;
   const commentsByPlace = new Map<unknown, EntryComments>();
   const detachedByPlace = new Map<unknown, readonly string[]>();
   // Detached comments of deleted entries go behind the last entry before them that is still there, or else to the top.
@@ -164,7 +164,6 @@ function matchElements(parsed: readonly unknown[], current: readonly unknown[]):
 
 /** Maps the indices of as many equal elements as possible without changing their order. */
 function alignInOrder(parsed: readonly unknown[], current: readonly unknown[]): Map<unknown, number> {
-  if (parsed.length === 0) return new Map();
   return new Map(matchInOrder(parsed, current).map((parsedIndex, index) => [parsedIndex, index]));
 }
 
