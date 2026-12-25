@@ -1,6 +1,14 @@
 import { alignElements } from './align.js';
 import type { Format, JsonValue } from './format.js';
-import { createIndentReader, detectFormat, getSpace, stringify, stringifyProperty } from './format.js';
+import {
+  createIndentReader,
+  detectFormat,
+  getIndent,
+  getPlace,
+  getSpace,
+  stringify,
+  stringifyProperty,
+} from './format.js';
 import type { ContainerNode, Entry, Node } from './parse.js';
 import { findCommentEnd, skipWhitespace, toJs } from './parse.js';
 
@@ -18,7 +26,7 @@ interface Chunk {
   detached: string;
   /** Whitespace and comments right before the entry. Starts with the line break if the entry starts a line. */
   before: string;
-  /** Whitespace that puts another entry where this one is: the start of its line, or else the space before it. */
+  /** The result of `getPlace` for the entry. */
   place: string;
   /** Comments that follow in the same line, before the comma. */
   beforeComma: string;
@@ -190,7 +198,7 @@ export class Editor {
     moved = EMPTY_CHUNK
   ): Piece {
     const { place } = neighbor;
-    const ownIndent = startsWithLineBreak(place) ? place.replace(/^[\r\n]+/, '') : undefined;
+    const ownIndent = getIndent(place);
     const { after, beforeComma } = moved;
     let before = takesPlace || ownIndent !== undefined ? place : getSpace(this.#format);
     // Comments in the lines above the moved entry keep their lines.
@@ -323,7 +331,6 @@ function splitGap(
 ): { sameLine: string } & Pick<Chunk, 'detached' | 'before' | 'place'> {
   let sameLineEnd: number | undefined;
   let detachedEnd = 0;
-  let place = getLeadingWhitespace(gap);
   let position = 0;
   for (;;) {
     const whitespaceEnd = skipWhitespace(gap, position);
@@ -331,12 +338,7 @@ function splitGap(
     if (lineBreaks.length > 0 || (whitespaceEnd === gap.length && isBeforeClosing)) {
       sameLineEnd ??= position + (lineBreaks[0]?.index ?? 0);
     }
-    const lastLineBreak = lineBreaks.at(-1);
-    if (lastLineBreak) {
-      const lineEnd = position + lastLineBreak.index;
-      if (lineBreaks.length > 1) detachedEnd = lineEnd;
-      place = gap.slice(lineEnd, whitespaceEnd);
-    }
+    if (lineBreaks.length > 1) detachedEnd = position + (lineBreaks.at(-1) as RegExpExecArray).index;
     if (whitespaceEnd === gap.length) break;
     position = findCommentEnd(gap, whitespaceEnd) as number;
   }
@@ -346,7 +348,7 @@ function splitGap(
     sameLine: gap.slice(0, sameLineEnd),
     detached: gap.slice(sameLineEnd, detachedEnd),
     before: gap.slice(detachedEnd),
-    place,
+    place: getPlace(gap),
   };
 }
 

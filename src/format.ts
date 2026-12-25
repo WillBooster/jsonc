@@ -1,4 +1,5 @@
 import type { Node } from './parse.js';
+import { findCommentEnd, skipWhitespace } from './parse.js';
 
 /** How the text is written, so that new values look like the existing ones. */
 export interface Format {
@@ -21,8 +22,10 @@ export function detectFormat(text: string, root: Node | undefined, getLineIndent
     if (node.kind === 'scalar') continue;
 
     const outerIndent = getLineIndent(node.offset);
-    for (const { offset, value } of node.entries) {
-      const indent = getOwnLineIndent(text, offset);
+    let gapStart = node.offset + 1;
+    for (const { comma, offset, value } of node.entries) {
+      const indent = getIndent(getPlace(text.slice(gapStart, offset)));
+      gapStart = (comma ?? offset) + 1;
       if (indent?.startsWith(outerIndent)) indentUnit ??= indent.slice(outerIndent.length);
       isSpaced ??= hasSpaceBefore(text, value.offset);
       if (indentUnit !== undefined && isSpaced !== undefined) break;
@@ -56,27 +59,32 @@ export function createIndentReader(text: string): (offset: number) => string {
   };
 }
 
-/** The indentation of the line that an entry starts, or undefined if more than block comments precedes it there. */
-function getOwnLineIndent(text: string, offset: number): string | undefined {
-  let end = offset;
-  let start = getBlankStart(text, end);
-  while (text.endsWith('*/', start)) {
-    end = text.lastIndexOf('/*', start - '/**/'.length);
-    start = getBlankStart(text, end);
+/**
+ * Returns the whitespace that puts another entry where the one behind `gap` is: the start of its line, or else the space
+ * before it.
+ */
+export function getPlace(gap: string): string {
+  let whitespaceEnd = skipWhitespace(gap, 0);
+  let place = gap.slice(0, whitespaceEnd);
+  while (whitespaceEnd < gap.length) {
+    const commentEnd = findCommentEnd(gap, whitespaceEnd) as number;
+    whitespaceEnd = skipWhitespace(gap, commentEnd);
+    const whitespace = gap.slice(commentEnd, whitespaceEnd);
+    if (/[\r\n]/.test(whitespace)) place = whitespace;
   }
-  return /[\r\n]/.test(text.charAt(start - 1)) ? text.slice(start, end) : undefined;
+  return /(?:\r\n|\r|\n)[\t ]*$/.exec(place)?.[0] ?? place;
+}
+
+/** Returns the indentation in the result of `getPlace`, or undefined if it does not start a line. */
+export function getIndent(place: string): string | undefined {
+  return /^[\r\n]+([\t ]*)$/.exec(place)?.[1];
 }
 
 /** Whether blanks separate a value from the colon or comma before it, or undefined if anything else does. */
 function hasSpaceBefore(text: string, offset: number): boolean | undefined {
-  const start = getBlankStart(text, offset);
-  return /[,:]/.test(text.charAt(start - 1)) ? start < offset : undefined;
-}
-
-function getBlankStart(text: string, offset: number): number {
   let start = offset;
   while (start > 0 && isBlank(text.charAt(start - 1))) start--;
-  return start;
+  return /[,:]/.test(text.charAt(start - 1)) ? start < offset : undefined;
 }
 
 export function isBlank(character: string): boolean {

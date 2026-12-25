@@ -235,9 +235,9 @@ test.each<[string, string, (document: JsoncDocument) => void, string]>([
   ],
   [
     'follows the indentation of commented properties',
-    '{\n\t/* a */ "a": 1\n}',
+    '{\n\t/* a/* */ "a": 1\n}',
     (d) => d.set('b', { c: 2 }),
-    '{\n\t/* a */ "a": 1,\n\t"b": {\n\t\t"c": 2\n\t}\n}',
+    '{\n\t/* a/* */ "a": 1,\n\t"b": {\n\t\t"c": 2\n\t}\n}',
   ],
   ['deletes all duplicate keys', '{"a":1,"b":0,"a":2}', (d) => d.delete('a'), '{"b":0}'],
   [
