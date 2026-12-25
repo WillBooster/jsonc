@@ -108,6 +108,12 @@ test.each<[string, string, (document: JsoncDocument) => void, string]>([
   ['breaks the line after a line comment', '[1, // a\n2]', (d) => d.delete(1), '[1 // a\n]'],
   ['deletes the first element in a line', '[1, 2]', (d) => d.delete(0), '[2]'],
   ['empties an object', '{\n  // a\n  "a": 1\n}\n', (d) => d.delete('a'), '{}\n'],
+  [
+    'follows the indentation of an object below an empty line',
+    '\n  {}',
+    (d) => d.set('a', 1),
+    '\n  {\n    "a": 1\n  }',
+  ],
   ['fills an empty object', '{}\n', (d) => d.set('a', 1), '{\n  "a": 1\n}\n'],
   [
     'fills an object that holds only comments below them',

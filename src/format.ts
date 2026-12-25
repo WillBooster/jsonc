@@ -41,8 +41,9 @@ export function detectFormat(text: string, root: Node | undefined, getLineIndent
 export function createIndentReader(text: string): (offset: number) => string {
   let lines: { start: number; indent: string }[] | undefined;
   return (offset) => {
-    lines ??= Array.from(text.matchAll(/(?:^\uFEFF?|\r\n|\r|\n)([\t ]*)/g), ({ 0: match, 1: indent = '', index }) => ({
-      start: index + match.length - indent.length,
+    // Looking behind also finds the start of a line that follows an empty one.
+    lines ??= Array.from(text.matchAll(/(?<=^\uFEFF?|[\r\n])[\t ]*/g), ({ 0: indent, index }) => ({
+      start: index,
       indent,
     }));
     let low = 0;
