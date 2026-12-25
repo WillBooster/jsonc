@@ -13,7 +13,7 @@ export interface ContainerComments {
   tail: string[];
   /** The identities of the elements that `entries` has comments for, by their indices. */
   identities: ReadonlyMap<unknown, unknown>;
-  /** The identities of all elements at the time of parsing. Undefined if each one in `identities` is unique anyway. */
+  /** The identities of all elements at the time of parsing. Undefined if each one in `identities` was unique. */
   elements: readonly unknown[] | undefined;
 }
 
@@ -101,9 +101,15 @@ function convert(
     entries: convertedEntries,
     tail: copy(tail),
     identities: new Map(commentedIndices.map((i) => [i, createIdentity(elements[i])])),
-    // Objects and arrays are unique, and an identity for each would take much memory.
-    elements: commentedIndices.some((i) => !isObject(elements[i])) ? elements.map(createIdentity) : undefined,
+    // An identity for each element would take much memory.
+    elements: hasRepeated(elements, commentedIndices) ? elements.map(createIdentity) : undefined,
   };
+}
+
+/** Whether an element at one of the indices equals another element. Parsed objects and arrays never do. */
+function hasRepeated(elements: readonly unknown[], indices: readonly number[]): boolean {
+  const candidates = new Set(indices.map((i) => elements[i]).filter((element) => !isObject(element)));
+  return candidates.size > 0 && elements.filter((element) => candidates.has(element)).length > candidates.size;
 }
 
 function createIdentity(element: unknown): unknown {
