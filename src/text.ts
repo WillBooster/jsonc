@@ -23,18 +23,18 @@ export interface TextRange {
   end: number;
 }
 
-/** Expects well-formed text. */
-export function findComments(text: string): TextRange[] {
+/** Expects well-formed text, and a range that starts and ends with a value or the text. */
+export function findComments(text: string, offset = 0, end = text.length): TextRange[] {
   const comments: TextRange[] = [];
-  let position = 0;
-  while (position < text.length) {
+  let position = offset;
+  while (position < end) {
     const code = text.codePointAt(position);
     if (code === QUOTE) {
       position = findStringEnd(text, position);
     } else if (code === SLASH) {
-      const end = findCommentEnd(text, position) as number;
-      comments.push({ offset: position, end });
-      position = end;
+      const commentEnd = findCommentEnd(text, position) as number;
+      comments.push({ offset: position, end: commentEnd });
+      position = commentEnd;
     } else {
       position++;
     }

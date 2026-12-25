@@ -1,7 +1,7 @@
 import { Editor } from './edit.js';
 import { JsoncParseError } from './error.js';
 import type { JsonValue } from './format.js';
-import { assertFinite } from './format.js';
+import { toJsonValue } from './format.js';
 import { parse } from './parse.js';
 import { findComments, isBlank, isLineBreak, readKey } from './text.js';
 import type { Node, ParseOptions } from './tree.js';
@@ -83,6 +83,7 @@ export class JsoncDocument {
    */
   setIn(path: JsoncPath, value: unknown): void {
     const json = toJsonValue(value);
+    if (json === undefined) throw new TypeError(`Cannot write a value of type ${typeof value} in JSON.`);
     const root = this.#root;
     const editor = new Editor(this.#text, root);
     if (!root) {
@@ -142,13 +143,13 @@ export class JsoncDocument {
   getComments(path: JsoncPath = []): JsoncComment[] {
     const node = this.#find(path);
     if (path.length > 0 && !node) return [];
-    return findComments(this.#text)
-      .filter(({ end, offset }) => path.length === 0 || !node || (node.offset <= offset && end <= node.end))
-      .map(({ end, offset }) => ({
-        text: this.#text.slice(offset, end),
-        offset,
-        isFullLine: this.#isFullLine(offset, end),
-      }));
+    return (
+      path.length === 0 || !node ? findComments(this.#text) : findComments(this.#text, node.offset, node.end)
+    ).map(({ end, offset }) => ({
+      text: this.#text.slice(offset, end),
+      offset,
+      isFullLine: this.#isFullLine(offset, end),
+    }));
   }
 
   #isFullLine(offset: number, end: number): boolean {
@@ -225,13 +226,4 @@ function createAlongPath(path: JsoncPath, value: JsonValue): JsonValue {
     result = typeof key === 'number' ? [result] : Object.fromEntries([[key, result]]);
   }
   return result;
-}
-
-function toJsonValue(value: unknown): JsonValue {
-  const json = JSON.stringify(value, (_, nested: unknown) => {
-    if (typeof nested === 'number') assertFinite(nested);
-    return nested;
-  }) as string | undefined;
-  if (json === undefined) throw new TypeError(`Cannot write a value of type ${typeof value} in JSON.`);
-  return JSON.parse(json) as JsonValue;
 }

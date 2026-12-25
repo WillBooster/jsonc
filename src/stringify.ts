@@ -1,7 +1,7 @@
 import { groupIndices } from './align.js';
 import type { ContainerComments } from './comments.js';
 import { getComments, getIdentity, getTextComments, isObject } from './comments.js';
-import { assertFinite } from './format.js';
+import { assertFinite, toJsonValue } from './format.js';
 import type { EntryComments } from './scan.js';
 import { MAX_DEPTH, pushAll } from './text.js';
 
@@ -58,22 +58,22 @@ class Writer {
    * @param isInspected Whether `#inspect` has seen the value.
    */
   write(value: unknown, key = '', indent = '', depth = 1, isInspected = false): string | undefined {
-    const hasOwnFormat = hasToJson(value);
-    const resolved = hasOwnFormat ? value.toJSON(key) : value;
-    if (typeof resolved === 'number') assertFinite(resolved);
-    if (!isObject(resolved)) return JSON.stringify(resolved) as string | undefined;
+    const isConverted = hasToJson(value);
+    const written = isConverted ? toJsonValue(value, key) : value;
+    if (typeof written === 'number') assertFinite(written);
+    if (!isObject(written)) return JSON.stringify(written) as string | undefined;
 
-    if (hasOwnFormat || !isInspected) this.#inspect(resolved, depth);
-    if (this.#special.has(resolved)) return this.#writeContainer(resolved, indent, depth);
-    const text = JSON.stringify(resolved, undefined, this.#indentUnit);
+    if (isConverted || !isInspected) this.#inspect(written, depth);
+    if (this.#special.has(written)) return this.#writeContainer(written, indent, depth);
+    const text = JSON.stringify(written, undefined, this.#indentUnit);
     // Line breaks in strings are escaped.
     return indent === '' ? text : text.replaceAll('\n', `\n${indent}`);
   }
 
-  /** Checks the value and finds the special ones in it. What `toJSON` returns is not known yet. */
+  /** Checks the value and finds the special ones in it. Values with a `toJSON` method are checked when written. */
   #inspect(value: object, depth: number): boolean {
     if (depth > MAX_DEPTH) throw new RangeError(`The value is nested more than ${MAX_DEPTH} levels deep.`);
-    let isSpecial = getComments(value) !== undefined || hasToJson(value);
+    let isSpecial = getComments(value) !== undefined;
     for (const child of Array.isArray(value) ? (value as unknown[]) : Object.values(value)) {
       if (typeof child === 'number') assertFinite(child);
       else if (hasToJson(child) || (isObject(child) && this.#inspect(child, depth + 1))) isSpecial = true;
@@ -194,6 +194,8 @@ function readIndent(indent: number | string): string {
   return unit;
 }
 
-function hasToJson(value: unknown): value is { toJSON: (key: string) => unknown } {
-  return (isObject(value) || typeof value === 'bigint') && typeof (value as { toJSON?: unknown }).toJSON === 'function';
+function hasToJson(value: unknown): boolean {
+  // `JSON.stringify` ignores the method on the prototypes of other primitives.
+  const mayHaveMethod = isObject(value) || typeof value === 'function' || typeof value === 'bigint';
+  return mayHaveMethod && typeof (value as { toJSON?: unknown }).toJSON === 'function';
 }

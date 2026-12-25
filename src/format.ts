@@ -113,6 +113,19 @@ export function stringifyProperty(key: string, value: JsonValue, format: Format,
   return `${JSON.stringify(key)}:${getSpace(format)}${stringify(value, format, indent)}`;
 }
 
+/**
+ * Converts a value to what `JSON.stringify` writes for it as the property `key`, or undefined if that is nothing.
+ *
+ * @throws {TypeError} if a number is not finite.
+ */
+export function toJsonValue(value: unknown, key = ''): JsonValue | undefined {
+  const json = JSON.stringify({ [key]: value }, (_, nested: unknown) => {
+    if (typeof nested === 'number') assertFinite(nested);
+    return nested;
+  });
+  return Object.values(JSON.parse(json) as Record<string, JsonValue>)[0];
+}
+
 /** @throws {TypeError} if the number has no JSON. `JSON.stringify` would write `null` instead. */
 export function assertFinite(value: number): void {
   if (!Number.isFinite(value)) throw new TypeError(`Cannot write ${value} in JSON.`);

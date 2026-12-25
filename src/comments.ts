@@ -1,6 +1,8 @@
 import type { CommentedContainer, EntryComments } from './scan.js';
 import { addAfter, createEntryComments } from './scan.js';
 import { pushAll, readKey } from './text.js';
+import type { Node } from './tree.js';
+import { parseTree } from './tree.js';
 
 /** The comments of an array or object, or of a whole text, which is like an array of its value. */
 export interface ContainerComments {
@@ -40,6 +42,7 @@ export function getIdentity(element: unknown): unknown {
 
 export function attachComments(text: string, root: unknown, commented: readonly CommentedContainer[]): void {
   const values = new Map<CommentedContainer, unknown>();
+  let overridden: ReadonlySet<number> | undefined;
   for (const container of commented) {
     const { keyCount, parent, place } = container;
     if (!parent) {
@@ -49,13 +52,31 @@ export function attachComments(text: string, root: unknown, commented: readonly 
     }
     const parentValue = values.get(parent) as Record<string | number, unknown> | undefined;
     const value = parentValue?.[parent.isObject ? readKey(text, place) : place];
-    if (!isObject(value)) continue;
-    // With duplicate keys, the text at a place may be that of an overridden value, whose comments must not move to others.
-    if (!container.isObject || Object.keys(value).length === keyCount) values.set(container, value);
+    if (!isObject(value) || (parent.isObject && overridden?.has(place))) continue;
+    if (container.isObject && Object.keys(value).length !== keyCount) overridden ??= findOverridden(text);
+    values.set(container, value);
     const { entries, head, header, tail } = container;
     if (header.length + head.length + entries.size + tail.length > 0)
       containerComments.set(value, convert(text, container, value));
   }
+}
+
+/** Returns the offsets of the keys that follow again in the same object. */
+function findOverridden(text: string): Set<number> {
+  const overridden = new Set<number>();
+  const nodes = [parseTree(text) as Node];
+  for (let node = nodes.pop(); node; node = nodes.pop()) {
+    pushAll(nodes, node.entries);
+    if (node.kind !== 'object') continue;
+    const starts = new Map<string, number>();
+    for (const { start } of node.entries) {
+      const key = readKey(text, start);
+      const previousStart = starts.get(key);
+      if (previousStart !== undefined) overridden.add(previousStart);
+      starts.set(key, start);
+    }
+  }
+  return overridden;
 }
 
 function convert(

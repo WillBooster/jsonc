@@ -120,8 +120,8 @@ and nesting deeper than 1000 levels throws `RangeError`.
 - The comments of a property stay when its value changes. An element that you replace loses its comments.
 - Once an array has changed, equal strings, numbers, booleans, or `null`s in it lose their comments, since nothing tells
   which of them each comment belongs to.
-- Comments around a text whose value is not an object or array are lost, and so are those inside the values of an object that has
-  duplicate keys.
+- Comments around a text whose value is not an object or array are lost, and so are those inside a value that a later
+  duplicate of its key replaces, or inside one with a `toJSON` method.
 - Blank lines without a comment are not kept, and line breaks become LF.
 
 Values of a document's `toJS`, `get`, and `getIn` keep comments in the same way. Use `parseDocument` to change a file

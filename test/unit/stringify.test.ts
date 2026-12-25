@@ -55,9 +55,9 @@ test.each<[string, string, string]>([
   expect(stringify(parse(expected))).toBe(expected);
 });
 
-test('drops comments inside the values of an object with duplicate keys', () => {
+test('drops comments inside a value that a duplicate key overrides', () => {
   const text = '{"a":[1/*1*/],"a":[2],/*2*/"b":[{/*3*/}]}';
-  expect(stringify(parse(text))).toBe('{\n  "a": [\n    2\n  ],\n  /*2*/ "b": [\n    {}\n  ]\n}');
+  expect(stringify(parse(text))).toBe('{\n  "a": [\n    2\n  ],\n  /*2*/ "b": [\n    { /*3*/ }\n  ]\n}');
 });
 
 test('keeps comments when objects change in place', () => {
@@ -125,6 +125,8 @@ test('writes values without comments as JSON.stringify does', () => {
     'a"': [undefined, () => 1, new Date(0), '\n\uD800', [], {}],
     skipped: undefined,
     nested: { toJSON: (key: string) => [-0, 1e21, key, { toJSON: (index: string) => index }] },
+    callable: Object.assign(() => 1, { toJSON: (key: string) => new Object(key) }),
+    omitted: { toJSON: () => Object.assign(() => 1, { toJSON: () => 1 }) },
     own: {
       a: 1,
       toJSON() {
