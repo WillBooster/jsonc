@@ -104,10 +104,9 @@ changes nothing:
   keep their order.
 - Elements that an array keeps stay as they are, and move along with their comments if their order changes. In arrays
   with a million pairs of equal elements or more, comments of equal elements may be lost or swapped.
-- Changed objects in an array are found by the first property, such as a name, that has different strings or numbers in
-  all objects of the array, before and after the change. They keep their comments too.
 - Where a single other element is left between those before and after the change, the new one replaces the old one in
-  place and gets its comments. Otherwise, the old ones are deleted and the new ones inserted.
+  place and gets its comments. Otherwise, the old ones are deleted with their comments and the new ones inserted. To keep
+  the comments of an object that changes together with its neighbors, set its changed properties by their paths.
 - New text follows the indentation, line breaks, and spacing of the document.
 - `set` and `delete` treat duplicate keys as `parse` does: `set` changes the last one, and `delete` deletes all.
 

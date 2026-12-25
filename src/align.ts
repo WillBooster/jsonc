@@ -13,16 +13,13 @@ const MAX_PAIRS = 1_000_000;
 const MAX_CANDIDATES = 16;
 
 /**
- * Finds the old element that each new one continues: an equal one, or an object with the same identity. If their order
- * changed, as few as possible are moved. Where one old and one new element are left between two of those in place, the new
- * one replaces the old one.
+ * Finds the old element that each new one continues: an equal one, or the only one left between the same two elements in
+ * place. If the order of equal elements changed, as few as possible are moved. Pairing other changed elements by what they
+ * have in common would be a guess that may give an element the comments of another one.
  */
 export function alignElements(oldValues: readonly unknown[], newValues: readonly JsonValue[]): (Source | undefined)[] {
   const oldKeys = oldValues.map(toComparable);
   const newKeys = newValues.map(toComparable);
-  for (const [newIndex, oldIndex] of matchChanged(oldValues, newValues, oldKeys, newKeys)) {
-    newKeys[newIndex] = oldKeys[oldIndex] as string;
-  }
   const sources = matchInOrder(oldKeys, newKeys);
   const movedSources = matchElsewhere(oldKeys, newKeys, sources);
   for (const { newIndices, oldIndices } of findGaps(sources, movedSources, oldKeys.length)) {
@@ -140,91 +137,6 @@ function groupIndices(keys: readonly string[], isIncluded: (index: number) => bo
     if (isIncluded(i)) addTo(groups, key, i);
   }
   return groups;
-}
-
-/**
- * Maps new to old indices of changed objects. They are identified by the first path, such as that of a name, that holds
- * different strings or numbers in every object on each side. Without such a path, any choice would be a guess that may
- * give an object the comments of another one.
- */
-function matchChanged(
-  oldValues: readonly unknown[],
-  newValues: readonly unknown[],
-  oldKeys: readonly string[],
-  newKeys: readonly string[]
-): Map<number, number> {
-  const { newOwners, oldOwners } = findIdentities(collectObjects(oldValues), collectObjects(newValues)) ?? {};
-  const oldLinks = new Map<number, Set<number>>();
-  const newLinks = new Map<number, Set<number>>();
-  for (const [scalar, newIndex] of newOwners ?? []) {
-    const oldIndex = oldOwners?.get(scalar);
-    if (oldIndex === undefined) continue;
-    oldLinks.set(oldIndex, (oldLinks.get(oldIndex) ?? new Set()).add(newIndex));
-    newLinks.set(newIndex, (newLinks.get(newIndex) ?? new Set()).add(oldIndex));
-  }
-
-  const result = new Map<number, number>();
-  for (const [newIndex, oldIndices] of newLinks) {
-    const [oldIndex] = oldIndices;
-    // An object that was split or merged continues none.
-    if (oldIndex === undefined || oldIndices.size > 1 || oldLinks.get(oldIndex)?.size !== 1) continue;
-    if (oldKeys[oldIndex] !== newKeys[newIndex]) result.set(newIndex, oldIndex);
-  }
-  return result;
-}
-
-function findIdentities(
-  oldObjects: ReadonlyMap<number, ScalarsByPath>,
-  newObjects: ReadonlyMap<number, ScalarsByPath>
-): { oldOwners: Map<unknown, number>; newOwners: Map<unknown, number> } | undefined {
-  const [firstScalars] = oldObjects.values();
-  for (const path of firstScalars?.keys() ?? []) {
-    const oldOwners = findOwners(oldObjects, path);
-    const newOwners = oldOwners && findOwners(newObjects, path);
-    if (newOwners) return { newOwners, oldOwners };
-  }
-  return undefined;
-}
-
-type ScalarsByPath = Map<string, unknown[]>;
-
-/** Maps the scalars at the path to the index of their object, unless they cannot identify all the objects. */
-function findOwners(objects: ReadonlyMap<number, ScalarsByPath>, path: string): Map<unknown, number> | undefined {
-  const owners = new Map<unknown, number>();
-  for (const [index, scalars] of objects) {
-    for (const scalar of scalars.get(path) ?? [undefined]) {
-      if ((typeof scalar !== 'string' && !Number.isFinite(scalar)) || (owners.get(scalar) ?? index) !== index) {
-        return undefined;
-      }
-      owners.set(scalar, index);
-    }
-  }
-  return owners;
-}
-
-/** Maps the indices of the objects among the values to their scalars. */
-function collectObjects(values: readonly unknown[]): Map<number, ScalarsByPath> {
-  const objects = new Map<number, ScalarsByPath>();
-  for (const [index, value] of values.entries()) {
-    if (typeof value !== 'object' || value === null || Array.isArray(value)) continue;
-    const scalars: ScalarsByPath = new Map();
-    collectScalars(value, '', scalars);
-    objects.set(index, scalars);
-  }
-  return objects;
-}
-
-/** Array elements have no index in their path, since they may shift. */
-function collectScalars(value: unknown, path: string, scalars: ScalarsByPath): void {
-  if (typeof value !== 'object' || value === null) {
-    addTo(scalars, path, value);
-  } else if (Array.isArray(value)) {
-    for (const element of value) collectScalars(element, `${path}[]`, scalars);
-  } else {
-    for (const [key, property] of Object.entries(value)) {
-      collectScalars(property, `${path}${JSON.stringify(key)}:`, scalars);
-    }
-  }
 }
 
 function addTo<Key, Item>(groups: Map<Key, Item[]>, key: Key, item: Item): void {

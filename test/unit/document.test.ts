@@ -168,28 +168,17 @@ test.each<[string, string, (document: JsoncDocument) => void, string]>([
     '[\n  /* a */ "a",\n  "b", // b\n  // c\n  "c"\n]',
   ],
   [
-    'keeps comments within an element that changes while others are added and deleted',
+    'keeps comments within the only element that changes',
     '[\n  { "n": "a", /* a */ "v": 1 },\n  { "n": "b", /* b */ "v": 2 }\n]',
-    (d) => d.setIn([], [{ n: 'b', v: 3 }, { n: 'c' }, { n: 'd' }]),
-    '[\n  { "n": "b", /* b */ "v": 3 },\n  {\n    "n": "c"\n  },\n  {\n    "n": "d"\n  }\n]',
-  ],
-  [
-    'does not take shared values for the identity of an element',
-    '[\n  { "n": "a", /* a */ "off": true },\n  { "n": "b" /* b */ },\n  { "n": "c", /* c */ "v": 1 }\n]',
-    (d) => {
+    (d) =>
       d.setIn(
         [],
         [
-          { n: 'c', v: 2 },
-          { n: 'b', v: 1 },
-          { n: 'd', off: true },
-          { n: 'e', off: false },
+          { n: 'a', v: 3 },
+          { n: 'b', v: 2 },
         ]
-      );
-      d.delete(3);
-      d.delete(2);
-    },
-    '[\n  { "n": "c", /* c */ "v": 2 },\n  { "n": "b" /* b */, "v": 1 }\n]',
+      ),
+    '[\n  { "n": "a", /* a */ "v": 3 },\n  { "n": "b", /* b */ "v": 2 }\n]',
   ],
   [
     'keeps the line of the second element when it becomes the first',
