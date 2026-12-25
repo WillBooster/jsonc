@@ -227,6 +227,12 @@ test.each<[string, string, (document: JsoncDocument) => void, string]>([
     '{\n  "a": 1,\n\n  // Group\n\n  "d": 2,\n  "c": 3\n}',
   ],
   ['changes the last one of duplicate keys', '{"a":1,"a":2}', (d) => d.set('a', 3), '{"a":1,"a":3}'],
+  [
+    'follows the spacing of compact objects in their own lines',
+    '[\n  {"a":1},\n  {"a":2}\n]',
+    (d) => d.setIn([0, 'b'], 3),
+    '[\n  {"a":1,"b":3},\n  {"a":2}\n]',
+  ],
   ['deletes all duplicate keys', '{"a":1,"b":0,"a":2}', (d) => d.delete('a'), '{"b":0}'],
   [
     'sets inherited names as own keys',

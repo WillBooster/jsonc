@@ -27,7 +27,9 @@ export function detectFormat(text: string, root: Node | undefined, getLineIndent
       if (indent.startsWith(outerIndent)) indentUnit ??= indent.slice(outerIndent.length);
     }
     const spacedOffset = node.kind === 'object' ? first?.value.offset : second?.offset;
-    if (spacedOffset !== undefined) isSpaced ??= /\s/.test(text.charAt(spacedOffset - 1));
+    if (spacedOffset !== undefined && getOwnLineIndent(text, spacedOffset) === undefined) {
+      isSpaced ??= isBlank(text.charAt(spacedOffset - 1));
+    }
     for (let i = node.entries.length - 1; i >= 0; i--) nodes.push((node.entries[i] as { value: Node }).value);
   }
   return {

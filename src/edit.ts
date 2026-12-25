@@ -253,6 +253,7 @@ export class Editor {
     return index === 0 ? getSpace(this.#format) + before.trimStart() : before;
   }
 
+  // code-gauge-allow functionCognitiveComplexity -- the place of a comma depends on all that surrounds it.
   #join(
     node: ContainerNode,
     header: string,
