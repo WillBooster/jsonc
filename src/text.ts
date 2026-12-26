@@ -70,8 +70,8 @@ export function findStringEnd(text: string, start: number): number {
 }
 
 /** Reads the key that starts at `start` as a new string, since a part of the text would keep all of it in memory. */
-export function readKey(text: string, start: number): string {
-  return JSON.parse(readKeyText(text, start)) as string;
+export function readKey(text: string, start: number, end = findStringEnd(text, start)): string {
+  return JSON.parse(text.slice(start, end)) as string;
 }
 
 /** Returns the key as written, with its quotes. */

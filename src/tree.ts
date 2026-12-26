@@ -208,7 +208,7 @@ class Parser {
     const offset = this.#position;
     const isEscaped = this.#skipString();
     if (keys || this.#visitor) {
-      const key = readKey(this.#text, offset);
+      const key = readKey(this.#text, offset, this.#position);
       if (keys?.has(key)) throw createError(this.#text, offset, `Duplicate key ${JSON.stringify(key)}`);
       keys?.add(key);
       if (this.#visitor) this.#path.push(key);
