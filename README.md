@@ -110,6 +110,9 @@ visit('[{"price":3},{"price":4}]', {
 
 - `onBegin(kind, path, offset)` and `onEnd(kind, path, end)` surround each `'object'` or `'array'`.
   `onValue(value, path, offset, end)` receives each string, number, boolean, or null. All callbacks are optional.
+- `onKey(key, path, offset, end)` runs after a complete object key, before its colon or value. Its path includes
+  the decoded key and its range includes the quotes. It fires even when the colon or value is missing. With
+  `uniqueKeys`, a duplicate throws before that key's callback.
 - Paths start at `[]` and contain decoded property names and numeric array indices. The parser reuses the path.
   Copy it with `[...path]` to keep it. Positions count UTF-16 code units from zero. Ends are exclusive.
 - Options and syntax errors match `parse`. Callbacks run in source order, including duplicate properties by default.

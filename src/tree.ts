@@ -38,6 +38,8 @@ export interface ParseOptions {
 /** Receives values in source order. Copy a path to keep it after the callback returns. */
 export interface JsoncVisitor {
   onBegin?: (kind: 'array' | 'object', path: JsoncPath, offset: number) => void;
+  /** The path includes the decoded key. The quoted source range ends before any colon or value is read. */
+  onKey?: (key: string, path: JsoncPath, offset: number, end: number) => void;
   onValue?: (value: string | number | boolean | null, path: JsoncPath, offset: number, end: number) => void;
   onEnd?: (kind: 'array' | 'object', path: JsoncPath, end: number) => void;
 }
@@ -211,7 +213,10 @@ class Parser {
       const key = readKey(this.#text, offset, this.#position);
       if (keys?.has(key)) throw createError(this.#text, offset, `Duplicate key ${JSON.stringify(key)}`);
       keys?.add(key);
-      if (this.#visitor) this.#path.push(key);
+      if (this.#visitor) {
+        this.#path.push(key);
+        this.#visitor.onKey?.(key, this.#path, offset, this.#position);
+      }
     }
     this.#skipTrivia();
     if (this.#text.codePointAt(this.#position) !== COLON) throw this.#unexpected('":"');

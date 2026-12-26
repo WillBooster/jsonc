@@ -103,20 +103,24 @@ function listSuiteFiles(dirName: string): [string, string][] {
 
 test('visit reports each occurrence before a syntax error, including duplicate and escaped keys', () => {
   const events: unknown[] = [];
-  const text = String.raw`{"a":1,"\u0061":[/* note */"x",],`;
+  const text = String.raw`{"a":1,"\u0061":[/* note */"x",],"pending"`;
   expect(() =>
     visit(text, {
       onBegin: (kind, path, offset) => events.push([kind, [...path], text[offset]]),
+      onKey: (key, path, offset, end) => events.push([key, [...path], text.slice(offset, end)]),
       onValue: (value, path, offset, end) => events.push([value, [...path], text.slice(offset, end)]),
       onEnd: (kind, path, end) => events.push([kind, [...path], text[end - 1]]),
     })
   ).toThrow(JsoncParseError);
   expect(events).toEqual([
     ['object', [], '{'],
+    ['a', ['a'], '"a"'],
     [1, ['a'], '1'],
+    ['a', ['a'], String.raw`"\u0061"`],
     ['array', ['a'], '['],
     ['x', ['a', 0], '"x"'],
     ['array', ['a'], ']'],
+    ['pending', ['pending'], '"pending"'],
   ]);
 });
 
