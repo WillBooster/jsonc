@@ -48,7 +48,8 @@ export function attachComments(text: string, root: unknown, commented: readonly 
     const value = parent ? getChild(text, values.get(parent), parent.isObject, place, overridden) : [root];
     if (!value) continue;
     values.set(container, value);
-    if (childKeys && childKeys.length > 1) markOverridden(text, childKeys, overridden);
+    if (childKeys && childKeys.length > 1 && Object.keys(value).length !== container.keyCount)
+      markOverridden(text, childKeys, overridden);
     const { entries, head, header, tail } = container;
     if (header.length + head.length + entries.size + tail.length === 0) continue;
     if (parent) containerComments.set(value, convert(text, container, value));

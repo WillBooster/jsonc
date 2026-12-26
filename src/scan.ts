@@ -35,6 +35,7 @@ export interface CommentedContainer {
   parent: CommentedContainer | undefined;
   /** Object keys with container values, starting at the first child with comments. */
   childKeys: number[] | undefined;
+  keyCount: number;
   /** The place in the parent, as in `entries`. */
   place: number;
   /** Comments behind the opening bracket in its line. */
@@ -112,6 +113,8 @@ class Scanner {
         case QUOTE: {
           if (this.#expectsKey) {
             this.#keyOffsets[this.#depth] = position;
+            const container = this.#commentedByDepth[this.#depth];
+            if (container) container.keyCount = (this.#indices[this.#depth] as number) + 1;
             this.#expectsKey = false;
           }
           position = findStringEnd(text, position);
@@ -319,6 +322,7 @@ class Scanner {
       isObject: this.#openings[depth] === OPENING_BRACE,
       parent,
       childKeys: undefined,
+      keyCount: (this.#indices[depth] as number) + 1,
       place,
       header: [],
       head: [],
