@@ -28,7 +28,7 @@ export interface ParseOptions {
   /** Accepts a comma after the last element or property. Defaults to `true`. */
   allowTrailingComma?: boolean;
   /**
-   * Throws if an object has the same key twice. Defaults to `false`, which keeps the last value as `JSON.parse` does.
+   * Throws if an object has the same key twice. Defaults to `false`: `parse` keeps the last value and `visit` reports every occurrence.
    */
   uniqueKeys?: boolean;
 }
