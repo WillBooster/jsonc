@@ -90,15 +90,17 @@ class Writer {
     const innerIndent = indent + this.#indentUnit;
     const isArray = Array.isArray(value);
     const comments = getComments(value) ?? NO_COMMENTS;
-    const byPlace = isArray ? matchElements(comments, value) : comments.entries;
+    const identities = isArray && comments.entries.size > 0 ? ([] as unknown[]) : undefined;
     const entries: Entry[] = [];
     for (const [key, child] of isArray ? (value as unknown[]).entries() : Object.entries(value)) {
+      identities?.push(getIdentity(child));
       const text = this.write(child, String(key), innerIndent, depth + 1, true);
-      if (isArray) entries.push({ comments: byPlace.get(key), text: text ?? 'null' });
+      if (isArray) entries.push({ comments: undefined, text: text ?? 'null' });
       else if (text !== undefined)
-        entries.push({ comments: byPlace.get(key), text: `${JSON.stringify(key)}: ${text}` });
+        entries.push({ comments: comments.entries.get(key), text: `${JSON.stringify(key)}: ${text}` });
     }
 
+    if (identities) matchElements(comments, identities, entries);
     const header = comments.header.map((comment) => ` ${indentComment(comment, indent)}`).join('');
     const lines = writeLines({ head: comments.head, entries, tail: comments.tail }, innerIndent);
     const [opening, closing] = isArray ? '[]' : '{}';
@@ -110,32 +112,32 @@ class Writer {
 }
 
 /**
- * Returns the comments by the current indices of their elements. In a changed array, only elements that are and were
+ * Assigns comments to the entries as read, even if a toJSON method mutated the array. In a changed array, only elements that are and were
  * unique have any, since nothing tells which of several equal ones the comments belong to.
  */
 function matchElements(
   { elements: parsed, entries, identities }: ContainerComments,
-  elements: readonly unknown[]
-): ReadonlyMap<unknown, EntryComments> {
-  if (entries.size === 0) return entries;
-  if (parsed?.length === elements.length && parsed.every((element, i) => element === getIdentity(elements[i])))
-    return entries;
+  elements: readonly unknown[],
+  written: Entry[]
+): void {
+  if (parsed?.length === elements.length && parsed.every((element, i) => element === elements[i])) {
+    for (const [i, entry] of written.entries()) entry.comments = entries.get(i);
+    return;
+  }
 
   const current = new Map<unknown, number>();
   for (const identity of identities.values()) current.set(identity, -1);
   for (let i = 0; i < elements.length; i++) {
-    const identity = getIdentity(elements[i]);
+    const identity = elements[i];
     const index = current.get(identity);
     if (index === -1) current.set(identity, i);
     else if (index !== undefined) current.delete(identity);
   }
   if (parsed) excludeRepeated(current, parsed);
-  const result = new Map<number, EntryComments>();
   for (const [index, identity] of identities) {
     const target = current.get(identity);
-    if (target !== undefined && target >= 0) result.set(target, entries.get(index) as EntryComments);
+    if (target !== undefined && target >= 0) (written[target] as Entry).comments = entries.get(index);
   }
-  return result;
 }
 
 function excludeRepeated(indices: Map<unknown, number>, parsed: readonly unknown[]): void {

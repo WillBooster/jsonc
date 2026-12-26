@@ -87,6 +87,20 @@ test('tracks unique elements across repeated writes and drops ambiguous comments
   expect(stringify(values)).toBe(expected);
 });
 
+test('matches comments to the array elements read during serialization', () => {
+  const values = parse('[/*a*/1,{},/*b*/2,/*c*/3]') as unknown[];
+  values[1] = {
+    toJSON() {
+      values[0] = 4;
+      values[2] = 3;
+      values[3] = 5;
+      return 0;
+    },
+  };
+  expect(stringify(values)).toBe('[\n  /*a*/ 1,\n  0,\n  /*c*/ 3,\n  5\n]');
+  expect(stringify(values)).toBe('[\n  4,\n  0,\n  /*c*/ 3,\n  5\n]');
+});
+
 test('keeps comments when objects change in place', () => {
   const value = parse(FORMATTED) as Record<string, unknown>;
   delete value.strict;
