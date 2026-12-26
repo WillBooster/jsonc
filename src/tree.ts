@@ -2,6 +2,7 @@ import type { JsoncPath } from './document.js';
 import { createError } from './error.js';
 import type { JsoncParseError } from './error.js';
 import {
+  ASTERISK,
   BACKSLASH,
   BYTE_ORDER_MARK,
   CLOSING_BRACE,
@@ -9,6 +10,7 @@ import {
   COLON,
   COMMA,
   findCommentEnd,
+  isWhitespace,
   MAX_DEPTH,
   OPENING_BRACE,
   OPENING_BRACKET,
@@ -100,6 +102,18 @@ export function createKeyMatcher(text: string, key: string): (property: Node) =>
   };
 }
 
+/** A matched number or literal can still be a prefix, such as the 2 in an unfinished 2e. */
+function endsToken(text: string, end: number): boolean {
+  const code = text.codePointAt(end);
+  if (code === SLASH) {
+    const next = text.codePointAt(end + 1);
+    return next === SLASH || next === ASTERISK;
+  }
+  return (
+    code === undefined || isWhitespace(code) || code === COMMA || code === CLOSING_BRACE || code === CLOSING_BRACKET
+  );
+}
+
 class Parser {
   readonly #text: string;
   readonly #allowTrailingComma: boolean;
@@ -141,15 +155,10 @@ class Parser {
     } else {
       this.#skipNumberOrLiteral();
     }
-    if (kind === 'scalar') {
-      this.#visitor?.onValue?.(
-        JSON.parse(this.#text.slice(offset, this.#position)),
-        this.#path,
-        offset,
-        this.#position
-      );
-    } else {
+    if (kind !== 'scalar') {
       this.#visitor?.onEnd?.(kind, this.#path, this.#position);
+    } else if (this.#visitor?.onValue && (code === QUOTE || endsToken(this.#text, this.#position))) {
+      this.#visitor.onValue(JSON.parse(this.#text.slice(offset, this.#position)), this.#path, offset, this.#position);
     }
     return { kind, start, isKeyEscaped, offset, end: this.#position, comma: undefined, entries };
   }

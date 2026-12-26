@@ -54,7 +54,7 @@ export function skipWhitespaceBackward(text: string, end: number): number {
   return position;
 }
 
-function isWhitespace(code: number | undefined): boolean {
+export function isWhitespace(code: number | undefined): boolean {
   return code === SPACE || code === LF || code === CR || code === TAB;
 }
 

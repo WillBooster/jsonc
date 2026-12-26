@@ -119,3 +119,11 @@ test('visit reports each occurrence before a syntax error, including duplicate a
     ['array', ['a'], ']'],
   ]);
 });
+
+test('visit does not publish a partial number or literal before reporting the error', () => {
+  for (const text of ['[10,2e', '[10,02]', '[10,truee]']) {
+    const seen: unknown[] = [];
+    expect(() => visit(text, { onValue: (value) => seen.push(value) })).toThrow(JsoncParseError);
+    expect(seen).toEqual([10]);
+  }
+});
