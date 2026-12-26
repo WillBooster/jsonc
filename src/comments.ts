@@ -1,4 +1,5 @@
 import type { CommentedContainer, EntryComments } from './scan.js';
+import { moveInlineAbove } from './scan.js';
 import { pushAll, readKey } from './text.js';
 
 /** The comments of an array or object, or of a whole text, which is like an array of its value. */
@@ -92,6 +93,7 @@ function convert(
     const key = readKey(text, place);
     const previous = properties.get(key);
     if (previous) {
+      if (comments.before.length > 0) moveInlineAbove(previous);
       pushAll(previous.before, comments.before);
       pushAll(previous.inline, comments.inline);
       pushAll(previous.after, comments.after);

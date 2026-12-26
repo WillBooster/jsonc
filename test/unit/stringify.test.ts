@@ -51,6 +51,11 @@ test.each<[string, string, string]>([
   ['on both sides of a comma', '[1//1\n,//2\n2]', '[\n  1, //1 //2\n  2\n]'],
   ['before a trailing comma', '[1\n//1,\n,\n//2,\n]', '[\n  1\n  //1,\n  //2,\n]'],
   ['of several lines', '\t{\r\n\t  /*\r\n\t   * 1\r\n\r\n\t   */\r\n\t"a":1}', '{\n  /*\n   * 1\n\n   */\n  "a": 1\n}'],
+  [
+    'of mixed duplicates',
+    '{"a"/*1*/:0,"a"/*2*/:1,"\\u0061"/*3*/://4\n2}',
+    '{\n  /*1*/\n  /*2*/\n  /*3*/\n  //4\n  "a": 2\n}',
+  ],
   ['of duplicate keys', '{\n//1\n"a":[1],//2\n"b":2,\n//3\n"a":{}}', '{\n  //1\n  //3\n  "a": {}, //2\n  "b": 2\n}'],
 ])('moves comments %s to the nearest usual place', (_, text, expected) => {
   expect(stringify(parse(text))).toBe(expected);

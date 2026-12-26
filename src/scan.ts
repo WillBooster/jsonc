@@ -346,11 +346,15 @@ function addPropertyComments(entry: EntryComments, comments: readonly Comment[])
   for (const { text } of comments) {
     if (isInline(text)) entry.inline.push(text);
     else {
-      pushAll(entry.before, entry.inline);
-      entry.inline.length = 0;
+      moveInlineAbove(entry);
       entry.before.push(text);
     }
   }
+}
+
+export function moveInlineAbove(entry: EntryComments): void {
+  pushAll(entry.before, entry.inline);
+  entry.inline.length = 0;
 }
 
 /** Splits the comments between an entry and what precedes it. */
