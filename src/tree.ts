@@ -157,8 +157,8 @@ class Parser {
 
     if (kind !== 'scalar') {
       this.#visitor.onEnd?.(kind, this.#path, this.#position);
-    } else if (this.#visitor.onValue && (code === QUOTE || endsToken(this.#text, this.#position))) {
-      this.#visitor.onValue(JSON.parse(this.#text.slice(offset, this.#position)), this.#path, offset, this.#position);
+    } else if (code === QUOTE || endsToken(this.#text, this.#position)) {
+      this.#visitor.onValue?.(JSON.parse(this.#text.slice(offset, this.#position)), this.#path, offset, this.#position);
     }
     return undefined;
   }
