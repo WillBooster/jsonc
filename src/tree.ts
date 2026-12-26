@@ -151,8 +151,8 @@ class Parser {
 
   #readEntry(kind: 'object' | 'array', keys: Set<string> | undefined, index: number, depth: number): Node {
     const start = this.#position;
-    const isKeyEscaped = kind === 'object' && this.#skipKey(keys);
-    if (this.#visitor) this.#path.push(kind === 'object' ? readKey(this.#text, start) : index);
+    const isKeyEscaped = kind === 'object' && this.#readKey(keys);
+    if (this.#visitor && kind === 'array') this.#path.push(index);
     const entry = this.#readValue(start, isKeyEscaped, depth);
     if (this.#visitor) this.#path.pop();
     return entry;
@@ -190,14 +190,15 @@ class Parser {
   }
 
   /** Returns whether the key has escape sequences. */
-  #skipKey(keys: Set<string> | undefined): boolean {
+  #readKey(keys: Set<string> | undefined): boolean {
     if (this.#text.codePointAt(this.#position) !== QUOTE) throw this.#unexpected('a double-quoted key');
     const offset = this.#position;
     const isEscaped = this.#skipString();
-    if (keys) {
+    if (keys || this.#visitor) {
       const key = readKey(this.#text, offset);
-      if (keys.has(key)) throw createError(this.#text, offset, `Duplicate key ${JSON.stringify(key)}`);
-      keys.add(key);
+      if (keys?.has(key)) throw createError(this.#text, offset, `Duplicate key ${JSON.stringify(key)}`);
+      keys?.add(key);
+      if (this.#visitor) this.#path.push(key);
     }
     this.#skipTrivia();
     if (this.#text.codePointAt(this.#position) !== COLON) throw this.#unexpected('":"');
