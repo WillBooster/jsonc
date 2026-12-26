@@ -107,15 +107,15 @@ test('visit reports each occurrence before a syntax error, including duplicate a
   expect(() =>
     visit(text, {
       onBegin: (kind, path, offset) => events.push([kind, [...path], text[offset]]),
-      onValue: (value, path, end) => events.push([value, [...path], text[end]]),
+      onValue: (value, path, offset, end) => events.push([value, [...path], text.slice(offset, end)]),
       onEnd: (kind, path, end) => events.push([kind, [...path], text[end - 1]]),
     })
   ).toThrow(JsoncParseError);
   expect(events).toEqual([
     ['object', [], '{'],
-    [1, ['a'], ','],
+    [1, ['a'], '1'],
     ['array', ['a'], '['],
-    ['x', ['a', 0], ','],
+    ['x', ['a', 0], '"x"'],
     ['array', ['a'], ']'],
   ]);
 });

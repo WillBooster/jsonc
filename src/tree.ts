@@ -36,7 +36,7 @@ export interface ParseOptions {
 /** Receives values in source order. Copy a path to keep it after the callback returns. */
 export interface JsoncVisitor {
   onBegin?: (kind: 'array' | 'object', path: JsoncPath, offset: number) => void;
-  onValue?: (value: string | number | boolean | null, path: JsoncPath, end: number) => void;
+  onValue?: (value: string | number | boolean | null, path: JsoncPath, offset: number, end: number) => void;
   onEnd?: (kind: 'array' | 'object', path: JsoncPath, end: number) => void;
 }
 
@@ -142,7 +142,12 @@ class Parser {
       this.#skipNumberOrLiteral();
     }
     if (kind === 'scalar') {
-      this.#visitor?.onValue?.(JSON.parse(this.#text.slice(offset, this.#position)), this.#path, this.#position);
+      this.#visitor?.onValue?.(
+        JSON.parse(this.#text.slice(offset, this.#position)),
+        this.#path,
+        offset,
+        this.#position
+      );
     } else {
       this.#visitor?.onEnd?.(kind, this.#path, this.#position);
     }
