@@ -1,3 +1,4 @@
+import type { JsoncPath } from './document.js';
 import { createError } from './error.js';
 import type { JsoncParseError } from './error.js';
 import {
@@ -30,6 +31,23 @@ export interface ParseOptions {
    * Throws if an object has the same key twice. Defaults to `false`, which keeps the last value as `JSON.parse` does.
    */
   uniqueKeys?: boolean;
+}
+
+/** Receives values in source order. Copy a path to keep it after the callback returns. */
+export interface JsoncVisitor {
+  onBegin?: (kind: 'array' | 'object', path: JsoncPath, offset: number) => void;
+  onValue?: (value: string | number | boolean | null, path: JsoncPath, end: number) => void;
+  onEnd?: (kind: 'array' | 'object', path: JsoncPath, end: number) => void;
+}
+
+/**
+ * Reads JSONC without retaining a tree. Offsets count UTF-16 code units, and ends are exclusive.
+ * Throws on the first syntax error, even if callbacks have already seen part of the input.
+ */
+export function visit(text: string, visitor: JsoncVisitor, options: ParseOptions = {}): void {
+  if (!new Parser(text, options, visitor).read(0)) {
+    throw createError(text, text.length, 'Expected a value but the text ended');
+  }
 }
 
 /** The root value, an element of an array, or a property of an object. */
@@ -86,9 +104,12 @@ class Parser {
   readonly #text: string;
   readonly #allowTrailingComma: boolean;
   readonly #uniqueKeys: boolean;
+  readonly #visitor: JsoncVisitor | undefined;
+  readonly #path: (string | number)[] = [];
   #position: number;
 
-  constructor(text: string, { allowTrailingComma = true, uniqueKeys = false }: ParseOptions) {
+  constructor(text: string, { allowTrailingComma = true, uniqueKeys = false }: ParseOptions, visitor?: JsoncVisitor) {
+    this.#visitor = visitor;
     this.#text = text;
     this.#allowTrailingComma = allowTrailingComma;
     this.#uniqueKeys = uniqueKeys;
@@ -120,13 +141,29 @@ class Parser {
     } else {
       this.#skipNumberOrLiteral();
     }
+    if (kind === 'scalar') {
+      this.#visitor?.onValue?.(JSON.parse(this.#text.slice(offset, this.#position)), this.#path, this.#position);
+    } else {
+      this.#visitor?.onEnd?.(kind, this.#path, this.#position);
+    }
     return { kind, start, isKeyEscaped, offset, end: this.#position, comma: undefined, entries };
+  }
+
+  #readEntry(kind: 'object' | 'array', keys: Set<string> | undefined, index: number, depth: number): Node {
+    const start = this.#position;
+    const isKeyEscaped = kind === 'object' && this.#skipKey(keys);
+    if (this.#visitor) this.#path.push(kind === 'object' ? readKey(this.#text, start) : index);
+    const entry = this.#readValue(start, isKeyEscaped, depth);
+    if (this.#visitor) this.#path.pop();
+    return entry;
   }
 
   // code-gauge-allow functionCognitiveComplexity -- arrays and objects share one loop.
   #readEntries(kind: 'object' | 'array', closingCode: number, depth: number): Node[] {
     if (depth > MAX_DEPTH) throw createError(this.#text, this.#position, `Nested more than ${MAX_DEPTH} levels deep`);
 
+    this.#visitor?.onBegin?.(kind, this.#path, this.#position);
+    let index = 0;
     const entries: Node[] = [];
     const keys = this.#uniqueKeys && kind === 'object' ? new Set<string>() : undefined;
     let previous: Node | undefined;
@@ -137,10 +174,8 @@ class Parser {
         throw this.#unexpected(`"," or ${kind === 'object' ? '"}"' : '"]"'}`);
       }
 
-      const start = this.#position;
-      const isKeyEscaped = kind === 'object' && this.#skipKey(keys);
-      previous = this.#readValue(start, isKeyEscaped, depth + 1);
-      entries.push(previous);
+      previous = this.#readEntry(kind, keys, index++, depth + 1);
+      if (!this.#visitor) entries.push(previous);
       this.#skipTrivia();
       if (this.#text.codePointAt(this.#position) !== COMMA) continue;
 
