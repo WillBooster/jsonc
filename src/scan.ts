@@ -76,10 +76,6 @@ export function scan(text: string, allowTrailingComma: boolean): ScanResult {
   return { json: scanner.read(), commented: scanner.commented };
 }
 
-export function createEntryComments(): EntryComments {
-  return { before: [], inline: [], after: [] };
-}
-
 class Scanner {
   readonly commented: CommentedContainer[] = [];
   readonly #text: string;
@@ -309,7 +305,7 @@ class Scanner {
   #getEntry(place: number): EntryComments {
     const { entries } = this.#getContainer(this.#depth);
     let entry = entries.get(place);
-    if (!entry) entries.set(place, (entry = createEntryComments()));
+    if (!entry) entries.set(place, (entry = { before: [], inline: [], after: [] }));
     return entry;
   }
 
