@@ -4,7 +4,7 @@ import path from 'node:path';
 import { describe, expect, test } from 'vitest';
 
 import type { ParseOptions } from '../../src/index.js';
-import { JsoncParseError, parse, parseDocument } from '../../src/index.js';
+import { JsoncParseError, parse, parseDocument, visit } from '../../src/index.js';
 
 const SUITE_DIR_PATH = path.resolve(import.meta.dirname, '../fixtures/json-test-suite');
 /** Files of JSONTestSuite that are not valid JSON but valid JSONC once decoded. */
@@ -100,3 +100,30 @@ function listSuiteFiles(dirName: string): [string, string][] {
   const dirPath = path.join(SUITE_DIR_PATH, dirName);
   return fs.readdirSync(dirPath).map((fileName) => [fileName, path.join(dirPath, fileName)]);
 }
+
+test('visit reports each occurrence before a syntax error, including duplicate and escaped keys', () => {
+  const events: unknown[] = [];
+  const text = String.raw`{"a":1,"\u0061":[/* note */"x",],`;
+  expect(() =>
+    visit(text, {
+      onBegin: (kind, path, offset) => events.push([kind, [...path], text[offset]]),
+      onValue: (value, path, offset, end) => events.push([value, [...path], text.slice(offset, end)]),
+      onEnd: (kind, path, end) => events.push([kind, [...path], text[end - 1]]),
+    })
+  ).toThrow(JsoncParseError);
+  expect(events).toEqual([
+    ['object', [], '{'],
+    [1, ['a'], '1'],
+    ['array', ['a'], '['],
+    ['x', ['a', 0], '"x"'],
+    ['array', ['a'], ']'],
+  ]);
+});
+
+test('visit does not publish a partial number or literal before reporting the error', () => {
+  for (const text of ['[10,2e', '[10,02]', '[10,truee]']) {
+    const seen: unknown[] = [];
+    expect(() => visit(text, { onValue: (value) => seen.push(value) })).toThrow(JsoncParseError);
+    expect(seen).toEqual([10]);
+  }
+});

@@ -12,7 +12,7 @@ browsers, and Cloudflare Workers.
 
 [jsonc-parser](https://github.com/microsoft/node-jsonc-parser) by Microsoft, which Visual Studio Code uses, is the
 established JSONC library for JavaScript, and we are grateful to its authors and contributors. It covers more than this
-package does, so choose it when you need more than the scope below: a scanner, a visitor, syntax nodes with their
+package does, so choose it when you need more than the scope below: a scanner, syntax nodes with their
 positions, a formatter, or values recovered from malformed text. This package is written from scratch and contains no
 code from it. We thank its authors, and Nicolas Seriot and the contributors of
 [JSONTestSuite](https://github.com/nst/JSONTestSuite), for the behavior and the test data that this package is tested
@@ -92,6 +92,29 @@ Returns the value as `unknown`. Validate it before you use it.
 - Every key, including `__proto__`, becomes an own property of a plain object.
 - Malformed text, text without a value, and too deep nesting throw `JsoncParseError`. Its `offset` starts from 0, and its
   `line` and `column` start from 1.
+
+### `visit(text, visitor, options?)`
+
+Read a large string without building a tree or a result object. For example, sum every price in an array:
+
+```ts
+import { visit } from '@willbooster/jsonc';
+
+let total = 0;
+visit('[{"price":3},{"price":4}]', {
+  onValue(value, path) {
+    if (path.length === 2 && path[1] === 'price' && typeof value === 'number') total += value;
+  },
+});
+```
+
+- `onBegin(kind, path, offset)` and `onEnd(kind, path, end)` surround each `'object'` or `'array'`.
+  `onValue(value, path, offset, end)` receives each string, number, boolean, or null. All callbacks are optional.
+- Paths start at `[]` and contain decoded property names and numeric array indices. The parser reuses the path.
+  Copy it with `[...path]` to keep it. Positions count UTF-16 code units from zero. Ends are exclusive.
+- Options and syntax errors match `parse`. Callbacks run in source order, including duplicate properties by default.
+  With `uniqueKeys`, the parser remembers keys in open objects. An error can follow earlier callbacks, so wait for
+  `visit` to finish before using results that require valid input.
 
 ### `stringify(value, options?)`
 
