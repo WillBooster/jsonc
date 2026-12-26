@@ -47,9 +47,7 @@ export interface JsoncVisitor {
  * Throws on the first syntax error, even if callbacks have already seen part of the input.
  */
 export function visit(text: string, visitor: JsoncVisitor, options: ParseOptions = {}): void {
-  if (!new Parser(text, options, visitor).read(0)) {
-    throw createError(text, text.length, 'Expected a value but the text ended');
-  }
+  new Parser(text, options, visitor).read(0);
 }
 
 /** The root value, an element of an array, or a property of an object. */
@@ -132,14 +130,14 @@ class Parser {
 
   read(depth: number): Node | undefined {
     this.#skipTrivia();
-    if (this.#position === this.#text.length) return undefined;
+    if (!this.#visitor && this.#position === this.#text.length) return undefined;
     const root = this.#readValue(this.#position, false, depth + 1);
     this.#skipTrivia();
     if (this.#position < this.#text.length) throw this.#unexpected('the end of the text');
     return root;
   }
 
-  #readValue(start: number, isKeyEscaped: boolean, depth: number): Node {
+  #readValue(start: number, isKeyEscaped: boolean, depth: number): Node | undefined {
     const offset = this.#position;
     const code = this.#text.codePointAt(offset);
     let kind: Node['kind'] = 'scalar';
@@ -155,15 +153,17 @@ class Parser {
     } else {
       this.#skipNumberOrLiteral();
     }
+    if (!this.#visitor) return { kind, start, isKeyEscaped, offset, end: this.#position, comma: undefined, entries };
+
     if (kind !== 'scalar') {
-      this.#visitor?.onEnd?.(kind, this.#path, this.#position);
-    } else if (this.#visitor?.onValue && (code === QUOTE || endsToken(this.#text, this.#position))) {
+      this.#visitor.onEnd?.(kind, this.#path, this.#position);
+    } else if (this.#visitor.onValue && (code === QUOTE || endsToken(this.#text, this.#position))) {
       this.#visitor.onValue(JSON.parse(this.#text.slice(offset, this.#position)), this.#path, offset, this.#position);
     }
-    return { kind, start, isKeyEscaped, offset, end: this.#position, comma: undefined, entries };
+    return undefined;
   }
 
-  #readEntry(kind: 'object' | 'array', keys: Set<string> | undefined, index: number, depth: number): Node {
+  #readEntry(kind: 'object' | 'array', keys: Set<string> | undefined, index: number, depth: number): Node | undefined {
     const start = this.#position;
     const isKeyEscaped = kind === 'object' && this.#readKey(keys);
     if (this.#visitor && kind === 'array') this.#path.push(index);
@@ -173,34 +173,33 @@ class Parser {
   }
 
   // code-gauge-allow functionCognitiveComplexity -- arrays and objects share one loop.
-  #readEntries(kind: 'object' | 'array', closingCode: number, depth: number): Node[] {
+  #readEntries(kind: 'object' | 'array', closingCode: number, depth: number): readonly Node[] {
     if (depth > MAX_DEPTH) throw createError(this.#text, this.#position, `Nested more than ${MAX_DEPTH} levels deep`);
 
     this.#visitor?.onBegin?.(kind, this.#path, this.#position);
     let index = 0;
-    const entries: Node[] = [];
+    const entries: Node[] | undefined = this.#visitor ? undefined : [];
     const keys = this.#uniqueKeys && kind === 'object' ? new Set<string>() : undefined;
-    let previous: Node | undefined;
     this.#position++;
     this.#skipTrivia();
     while (this.#text.codePointAt(this.#position) !== closingCode) {
-      if (previous && previous.comma === undefined) {
+      const entry = this.#readEntry(kind, keys, index++, depth + 1);
+      if (entry) entries?.push(entry);
+      this.#skipTrivia();
+      if (this.#text.codePointAt(this.#position) === closingCode) break;
+      if (this.#text.codePointAt(this.#position) !== COMMA) {
         throw this.#unexpected(`"," or ${kind === 'object' ? '"}"' : '"]"'}`);
       }
 
-      previous = this.#readEntry(kind, keys, index++, depth + 1);
-      if (!this.#visitor) entries.push(previous);
-      this.#skipTrivia();
-      if (this.#text.codePointAt(this.#position) !== COMMA) continue;
-
-      previous.comma = this.#position++;
+      const comma = this.#position++;
+      if (entry) entry.comma = comma;
       this.#skipTrivia();
       if (!this.#allowTrailingComma && this.#text.codePointAt(this.#position) === closingCode) {
-        throw createError(this.#text, previous.comma, 'Unexpected trailing comma');
+        throw createError(this.#text, comma, 'Unexpected trailing comma');
       }
     }
     this.#position++;
-    return entries;
+    return entries ?? NO_ENTRIES;
   }
 
   /** Returns whether the key has escape sequences. */
