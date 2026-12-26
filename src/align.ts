@@ -133,7 +133,7 @@ function matchElsewhere(
   return result;
 }
 
-export function groupIndices<Key>(keys: readonly Key[], isIncluded: (index: number) => boolean): Map<Key, number[]> {
+function groupIndices<Key>(keys: readonly Key[], isIncluded: (index: number) => boolean): Map<Key, number[]> {
   const groups = new Map<Key, number[]>();
   for (const [i, key] of keys.entries()) {
     if (isIncluded(i)) addTo(groups, key, i);

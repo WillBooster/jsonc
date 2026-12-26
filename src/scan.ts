@@ -33,7 +33,8 @@ export interface EntryComments {
 export interface CommentedContainer {
   isObject: boolean;
   parent: CommentedContainer | undefined;
-  /** The number of keys of an object, where duplicates count too. */
+  /** Object keys with container values, starting at the first child with comments. */
+  childKeys: number[] | undefined;
   keyCount: number;
   /** The place in the parent, as in `entries`. */
   place: number;
@@ -76,10 +77,6 @@ export function scan(text: string, allowTrailingComma: boolean): ScanResult {
   return { json: scanner.read(), commented: scanner.commented };
 }
 
-export function createEntryComments(): EntryComments {
-  return { before: [], inline: [], after: [] };
-}
-
 class Scanner {
   readonly commented: CommentedContainer[] = [];
   readonly #text: string;
@@ -91,7 +88,6 @@ class Scanner {
   readonly #openings: number[] = [OPENING_BRACKET];
   readonly #indices: number[] = [0];
   readonly #keyOffsets: number[] = [0];
-  readonly #keyCounts: number[] = [0];
   readonly #commentedByDepth: (CommentedContainer | undefined)[] = [undefined];
   #depth = 0;
   #expectsKey = false;
@@ -117,7 +113,8 @@ class Scanner {
         case QUOTE: {
           if (this.#expectsKey) {
             this.#keyOffsets[this.#depth] = position;
-            (this.#keyCounts[this.#depth] as number)++;
+            const container = this.#commentedByDepth[this.#depth];
+            if (container) container.keyCount = (this.#indices[this.#depth] as number) + 1;
             this.#expectsKey = false;
           }
           position = findStringEnd(text, position);
@@ -126,10 +123,10 @@ class Scanner {
         }
         case OPENING_BRACE:
         case OPENING_BRACKET: {
+          this.#commentedByDepth[this.#depth]?.childKeys?.push(this.#keyOffsets[this.#depth] as number);
           if (++this.#depth > MAX_DEPTH) return undefined;
           this.#openings[this.#depth] = code;
           this.#indices[this.#depth] = 0;
-          this.#keyCounts[this.#depth] = 0;
           this.#commentedByDepth[this.#depth] = undefined;
           this.#expectsKey = true;
           break;
@@ -137,8 +134,6 @@ class Scanner {
         case CLOSING_BRACE:
         case CLOSING_BRACKET: {
           if (position !== gapEnd) this.#dropTrailingComma(position);
-          const container = this.#commentedByDepth[this.#depth];
-          if (container) container.keyCount = this.#keyCounts[this.#depth] as number;
           if (--this.#depth < 0) return undefined;
           break;
         }
@@ -178,8 +173,7 @@ class Scanner {
     const next = this.#text.codePointAt(trivia.end);
     const place = this.#getPlace(this.#depth);
     if (previous === COLON || next === COLON) {
-      const entry = this.#getEntry(place);
-      for (const { text } of trivia.comments) (isInline(text) ? entry.inline : entry.before).push(text);
+      addPropertyComments(this.#getEntry(place), trivia.comments);
     } else if (next === COMMA) {
       return isFirst || previous === COMMA ? -1 : this.#readGapAroundComma(start, trivia, place);
     } else if (previous === COMMA) {
@@ -314,18 +308,22 @@ class Scanner {
   #getEntry(place: number): EntryComments {
     const { entries } = this.#getContainer(this.#depth);
     let entry = entries.get(place);
-    if (!entry) entries.set(place, (entry = createEntryComments()));
+    if (!entry) entries.set(place, (entry = { before: [], inline: [], after: [] }));
     return entry;
   }
 
   #getContainer(depth: number): CommentedContainer {
     const existing = this.#commentedByDepth[depth];
     if (existing) return existing;
+    const parent = depth > 0 ? this.#getContainer(depth - 1) : undefined;
+    const place = depth > 0 ? this.#getPlace(depth - 1) : 0;
+    if (parent?.isObject) parent.childKeys ??= [place];
     const container: CommentedContainer = {
       isObject: this.#openings[depth] === OPENING_BRACE,
-      parent: depth > 0 ? this.#getContainer(depth - 1) : undefined,
-      keyCount: 0,
-      place: depth > 0 ? this.#getPlace(depth - 1) : 0,
+      parent,
+      childKeys: undefined,
+      keyCount: (this.#indices[depth] as number) + 1,
+      place,
       header: [],
       head: [],
       entries: new Map(),
@@ -344,6 +342,21 @@ class Scanner {
   }
 }
 
+function addPropertyComments(entry: EntryComments, comments: readonly Comment[]): void {
+  for (const { text } of comments) {
+    if (isInline(text)) entry.inline.push(text);
+    else {
+      moveInlineAbove(entry);
+      entry.before.push(text);
+    }
+  }
+}
+
+export function moveInlineAbove(entry: EntryComments): void {
+  pushAll(entry.before, entry.inline);
+  entry.inline.length = 0;
+}
+
 /** Splits the comments between an entry and what precedes it. */
 function splitComments(comments: readonly Comment[], breaks: number): Omit<EntryComments, 'after'> {
   let inlineStart = comments.length;
@@ -360,7 +373,12 @@ function splitComments(comments: readonly Comment[], breaks: number): Omit<Entry
 }
 
 function toLines(comments: readonly Comment[]): string[] {
-  return comments.flatMap(({ breaks, text }) => (breaks > 1 ? ['', text] : [text]));
+  const lines: string[] = [];
+  for (const { breaks, text } of comments) {
+    if (breaks > 1) lines.push('');
+    lines.push(text);
+  }
+  return lines;
 }
 
 /** Removes the comments before the first line break from the list and returns them. */

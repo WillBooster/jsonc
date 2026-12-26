@@ -44,11 +44,18 @@ test('keeps comments in the usual places', () => {
 
 test.each<[string, string, string]>([
   ['between a key and its value', '{"a"/*1*/:/*2*/1,"b"://3\n2}', '{\n  /*1*/ /*2*/ "a": 1,\n  //3\n  "b": 2\n}'],
+  ['around a colon', '{/*a*/"x"/*b*/:\r//c\r\n/*d*/1}', '{\n  /*a*/\n  /*b*/\n  //c\n  /*d*/ "x": 1\n}'],
+  ['in empty containers', '[{//a\r},[/*b*/],{\r\n//c\r}]', '[\n  { //a\n  },\n  [ /*b*/ ],\n  {\n    //c\n  }\n]'],
   ['before a comma', '[1//1\n//2\n,2/*3*/,3]', '[\n  1, //1\n  //2\n  2, /*3*/\n  3\n]'],
   ['within a line', '[/*1*/1,/*2*/2,/*3*/]', '[\n  /*1*/ 1,\n  /*2*/ 2 /*3*/\n]'],
   ['on both sides of a comma', '[1//1\n,//2\n2]', '[\n  1, //1 //2\n  2\n]'],
   ['before a trailing comma', '[1\n//1,\n,\n//2,\n]', '[\n  1\n  //1,\n  //2,\n]'],
   ['of several lines', '\t{\r\n\t  /*\r\n\t   * 1\r\n\r\n\t   */\r\n\t"a":1}', '{\n  /*\n   * 1\n\n   */\n  "a": 1\n}'],
+  [
+    'of mixed duplicates',
+    '{"a"/*1*/:0,"a"/*2*/:1,"\\u0061"/*3*/://4\n2}',
+    '{\n  /*1*/\n  /*2*/\n  /*3*/\n  //4\n  "a": 2\n}',
+  ],
   ['of duplicate keys', '{\n//1\n"a":[1],//2\n"b":2,\n//3\n"a":{}}', '{\n  //1\n  //3\n  "a": {}, //2\n  "b": 2\n}'],
 ])('moves comments %s to the nearest usual place', (_, text, expected) => {
   expect(stringify(parse(text))).toBe(expected);
@@ -58,6 +65,45 @@ test.each<[string, string, string]>([
 test('drops comments inside a value that a duplicate key overrides', () => {
   const text = '{"a":[1/*1*/],"a":[2],/*2*/"b":[{/*3*/}]}';
   expect(stringify(parse(text))).toBe('{\n  "a": [\n    2\n  ],\n  /*2*/ "b": [\n    { /*3*/ }\n  ]\n}');
+});
+
+test('resolves escaped duplicate keys at each depth while keeping property comments', () => {
+  const text = String.raw`{"a"/*1*/:{"x":[/*lost*/]},"b":[/*b*/],"\u0061"/*2*/:{"x":[/*gone*/],"\u0078":[],"y":[/*y*/]}}`;
+  const expected = `{
+  /*1*/ /*2*/ "a": {
+    "x": [],
+    "y": [ /*y*/ ]
+  },
+  "b": [ /*b*/ ]
+}`;
+  expect(stringify(parse(text))).toBe(expected);
+  expect(stringify(parseDocument(text).toJS())).toBe(expected);
+  expect(stringify(parse(expected))).toBe(expected);
+});
+
+test('tracks unique elements across repeated writes and drops ambiguous comments', () => {
+  const values = parse('[/*a*/1,/*b*/2,/*c*/{},3]') as unknown[];
+  values.reverse();
+  const expected = '[\n  3,\n  /*c*/ {},\n  /*b*/ 2,\n  /*a*/ 1\n]';
+  expect(stringify(values)).toBe(expected);
+  values.push(2, 2, values[1]);
+  expect(stringify(values)).toBe('[\n  3,\n  {},\n  2,\n  /*a*/ 1,\n  2,\n  2,\n  {}\n]');
+  values.length = 4;
+  expect(stringify(values)).toBe(expected);
+});
+
+test('matches comments to the array elements read during serialization', () => {
+  const values = parse('[/*a*/1,{},/*b*/2,/*c*/3]') as unknown[];
+  values[1] = {
+    toJSON() {
+      values[0] = 4;
+      values[2] = 3;
+      values[3] = 5;
+      return 0;
+    },
+  };
+  expect(stringify(values)).toBe('[\n  /*a*/ 1,\n  0,\n  /*c*/ 3,\n  5\n]');
+  expect(stringify(values)).toBe('[\n  4,\n  0,\n  /*c*/ 3,\n  5\n]');
 });
 
 test('keeps comments when objects change in place', () => {
