@@ -1,4 +1,3 @@
-import { groupIndices } from './align.js';
 import type { ContainerComments } from './comments.js';
 import { getComments, getIdentity, getTextComments, isObject } from './comments.js';
 import { assertFinite, toJsonValue } from './format.js';
@@ -90,34 +89,24 @@ class Writer {
   #writeContainer(value: object, indent: string, depth: number): string {
     const innerIndent = indent + this.#indentUnit;
     const isArray = Array.isArray(value);
-    const texts = new Map<unknown, string>();
+    const comments = getComments(value) ?? NO_COMMENTS;
+    const byPlace = isArray ? matchElements(comments, value) : comments.entries;
+    const entries: Entry[] = [];
     for (const [key, child] of isArray ? (value as unknown[]).entries() : Object.entries(value)) {
       const text = this.write(child, String(key), innerIndent, depth + 1, true);
-      if (isArray) texts.set(key, text ?? 'null');
-      else if (text !== undefined) texts.set(key, `${JSON.stringify(key)}: ${text}`);
+      if (isArray) entries.push({ comments: byPlace.get(key), text: text ?? 'null' });
+      else if (text !== undefined)
+        entries.push({ comments: byPlace.get(key), text: `${JSON.stringify(key)}: ${text}` });
     }
 
-    const comments = getComments(value) ?? NO_COMMENTS;
     const header = comments.header.map((comment) => ` ${indentComment(comment, indent)}`).join('');
-    const lines = writeLines(placeComments(comments, texts, isArray ? value : undefined), innerIndent);
+    const lines = writeLines({ head: comments.head, entries, tail: comments.tail }, innerIndent);
     const [opening, closing] = isArray ? '[]' : '{}';
     if (lines.length > 0) return `${opening}${header}\n${lines.join('\n')}\n${indent}${closing}`;
     if (header === '') return `${opening}${closing}`;
     const separator = header.includes('//') || header.includes('\n') ? `\n${indent}` : ' ';
     return `${opening}${header}${separator}${closing}`;
   }
-}
-
-/** Assigns the comments to the entries that `texts` has by their keys or indices. */
-function placeComments(
-  comments: ContainerComments,
-  texts: ReadonlyMap<unknown, string>,
-  elements: readonly unknown[] | undefined
-): Content {
-  const { entries, head, tail } = comments;
-  const commentsByPlace = elements ? matchElements(comments, elements) : entries;
-  const written = Array.from(texts, ([place, text]): Entry => ({ comments: commentsByPlace.get(place), text }));
-  return { head, entries: written, tail };
 }
 
 /**
@@ -129,19 +118,33 @@ function matchElements(
   elements: readonly unknown[]
 ): ReadonlyMap<unknown, EntryComments> {
   if (entries.size === 0) return entries;
-  const current = elements.map((element) => getIdentity(element));
-  if (parsed?.length === current.length && parsed.every((element, i) => element === current[i])) return entries;
+  if (parsed?.length === elements.length && parsed.every((element, i) => element === getIdentity(elements[i])))
+    return entries;
 
-  const candidates = new Set(identities.values());
-  const parsedIndices = parsed && groupIndices(parsed, (i) => candidates.has(parsed[i]));
-  const currentIndices = groupIndices(current, (i) => candidates.has(current[i]));
-  const result = new Map<unknown, EntryComments>();
+  const current = new Map<unknown, number>();
+  for (const identity of identities.values()) current.set(identity, -1);
+  for (let i = 0; i < elements.length; i++) {
+    const identity = getIdentity(elements[i]);
+    const index = current.get(identity);
+    if (index === -1) current.set(identity, i);
+    else if (index !== undefined) current.delete(identity);
+  }
+  if (parsed) excludeRepeated(current, parsed);
+  const result = new Map<number, EntryComments>();
   for (const [index, identity] of identities) {
-    const indices = currentIndices.get(identity);
-    const isUnique = indices?.length === 1 && (parsedIndices?.get(identity)?.length ?? 1) === 1;
-    if (isUnique) result.set(indices[0], entries.get(index) as EntryComments);
+    const target = current.get(identity);
+    if (target !== undefined && target >= 0) result.set(target, entries.get(index) as EntryComments);
   }
   return result;
+}
+
+function excludeRepeated(indices: Map<unknown, number>, parsed: readonly unknown[]): void {
+  const seen = new Set<unknown>();
+  for (const identity of parsed) {
+    if (!indices.has(identity)) continue;
+    if (seen.has(identity)) indices.delete(identity);
+    else seen.add(identity);
+  }
 }
 
 function writeLines({ entries, head, tail }: Content, indent: string): string[] {
@@ -156,29 +159,27 @@ function writeLines({ entries, head, tail }: Content, indent: string): string[] 
   for (const [i, { comments, text }] of entries.entries()) {
     const content = i < entries.length - 1 ? `${text},` : text;
     if (comments) {
-      const { above, behind } = splitAfter(comments.after);
       addComments(comments.before);
-      addComments(above);
-      const after = behind.map((comment) => indentComment(comment, indent));
-      lines.push(indent + [...comments.inline, content, ...after].join(' '));
-    } else {
-      lines.push(indent + content);
-    }
+      appendEntry(comments, content, indent, lines);
+    } else lines.push(indent + content);
   }
   addComments(tail);
   if (lines.at(-1) === '') lines.pop();
   return lines;
 }
 
-/** Behind a line comment, others become a part of it, except that those with several lines go above. */
-function splitAfter(comments: readonly string[]): { above: string[]; behind: string[] } {
-  const lineCommentIndex = comments.findIndex((comment) => comment.startsWith('//'));
-  const isAbove = (comment: string, i: number): boolean =>
-    lineCommentIndex !== -1 && i > lineCommentIndex && comment.includes('\n');
-  return {
-    above: comments.filter((comment, i) => isAbove(comment, i)),
-    behind: comments.filter((comment, i) => !isAbove(comment, i)),
-  };
+function appendEntry({ inline, after }: EntryComments, content: string, indent: string, lines: string[]): void {
+  let line = indent;
+  for (const comment of inline) line += comment + ' ';
+  line += content;
+  let hasLineComment = false;
+  for (const comment of after) {
+    const indented = indentComment(comment, indent);
+    if (hasLineComment && comment.includes('\n')) lines.push(indent + indented);
+    else line += ' ' + indented;
+    if (comment.startsWith('//')) hasLineComment = true;
+  }
+  lines.push(line);
 }
 
 function indentComment(comment: string, indent: string): string {

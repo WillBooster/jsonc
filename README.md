@@ -111,6 +111,8 @@ value each time.
 | Between a key and its value                                   | In front of the key, or above it if it is `// text`   |
 | Between a value and a comma in a later line                   | Above the next property or element, or below the last |
 
+- Comments between a key and its value keep their order. A block comment before a line comment moves above the key
+  with it.
 - Comments belong to the objects and arrays themselves, but are not visible in them: `JSON.stringify`,
   `structuredClone`, and comparisons ignore them. A copy such as `{ ...value }` or `value.map(...)` has none of its own,
   while objects and arrays inside it keep theirs.

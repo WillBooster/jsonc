@@ -1,8 +1,5 @@
 import type { CommentedContainer, EntryComments } from './scan.js';
-import { createEntryComments } from './scan.js';
 import { pushAll, readKey } from './text.js';
-import type { Node } from './tree.js';
-import { parseTree } from './tree.js';
 
 /** The comments of an array or object, or of a whole text, which is like an array of its value. */
 export interface ContainerComments {
@@ -39,77 +36,101 @@ export function getIdentity(element: unknown): unknown {
   return isObject(element) ? (identities.get(element) ?? element) : element;
 }
 
-// code-gauge-allow functionCognitiveComplexity -- a container can lack its value for several reasons.
+const noIdentities: ReadonlyMap<number, unknown> = new Map();
+
 export function attachComments(text: string, root: unknown, commented: readonly CommentedContainer[]): void {
-  const values = new Map<CommentedContainer, unknown>();
-  let overridden: ReadonlySet<number> | undefined;
+  if (!isObject(root)) return;
+  const values = new Map<CommentedContainer, object>();
+  const overridden = new Set<number>();
   for (const container of commented) {
-    const { keyCount, parent, place } = container;
-    if (!parent) {
-      values.set(container, [root]);
-      if (isObject(root)) textComments.set(root, convert(text, container, [root]));
-      continue;
-    }
-    const parentValue = values.get(parent) as Record<string | number, unknown> | undefined;
-    const value = parentValue?.[parent.isObject ? readKey(text, place) : place];
-    if (!isObject(value) || (parent.isObject && overridden?.has(place))) continue;
-    if (container.isObject && Object.keys(value).length !== keyCount) overridden ??= findOverridden(text);
+    const { parent, place, childKeys } = container;
+    const value = parent ? getChild(text, values.get(parent), parent.isObject, place, overridden) : [root];
+    if (!value) continue;
     values.set(container, value);
+    if (childKeys && childKeys.length > 1) markOverridden(text, childKeys, overridden);
     const { entries, head, header, tail } = container;
-    if (header.length + head.length + entries.size + tail.length > 0)
-      containerComments.set(value, convert(text, container, value));
+    if (header.length + head.length + entries.size + tail.length === 0) continue;
+    if (parent) containerComments.set(value, convert(text, container, value));
+    else textComments.set(root, convert(text, container, value));
   }
 }
 
-/** Returns the offsets of the keys that follow again in the same object. */
-function findOverridden(text: string): Set<number> {
-  const overridden = new Set<number>();
-  const nodes = [parseTree(text) as Node];
-  for (let node = nodes.pop(); node; node = nodes.pop()) {
-    pushAll(nodes, node.entries);
-    if (node.kind !== 'object') continue;
-    const starts = new Map<string, number>();
-    for (const { start } of node.entries) {
-      const key = readKey(text, start);
-      const previousStart = starts.get(key);
-      if (previousStart !== undefined) overridden.add(previousStart);
-      starts.set(key, start);
-    }
+function getChild(
+  text: string,
+  parent: object | undefined,
+  isProperty: boolean,
+  place: number,
+  overridden: ReadonlySet<number>
+): object | undefined {
+  if (!parent || (isProperty && overridden.has(place))) return undefined;
+  const value = (parent as Record<string | number, unknown>)[isProperty ? readKey(text, place) : place];
+  return isObject(value) ? value : undefined;
+}
+
+// A final primitive already fails the object check in getChild.
+function markOverridden(text: string, offsets: readonly number[], overridden: Set<number>): void {
+  const seen = new Set<string>();
+  for (let i = offsets.length - 1; i >= 0; i--) {
+    const offset = offsets[i] as number;
+    const key = readKey(text, offset);
+    if (seen.has(key)) overridden.add(offset);
+    else seen.add(key);
   }
-  return overridden;
 }
 
 function convert(
   text: string,
-  { entries, head, header, isObject: isObjectNode, tail }: CommentedContainer,
+  { entries, head, header, isObject: isObjectNode, tail, parent }: CommentedContainer,
   value: object
 ): ContainerComments {
-  const convertedEntries = new Map<unknown, EntryComments>();
+  const properties = isObjectNode ? new Map<string, EntryComments>() : undefined;
   for (const [place, comments] of entries) {
-    const key = isObjectNode ? readKey(text, place) : place;
-    const converted = convertedEntries.get(key) ?? createEntryComments();
-    convertedEntries.set(key, converted);
-    pushAll(converted.before, copy(comments.before));
-    pushAll(converted.inline, copy(comments.inline));
-    pushAll(converted.after, copy(comments.after));
+    comments.before = copy(comments.before);
+    comments.inline = copy(comments.inline);
+    comments.after = copy(comments.after);
+    if (!properties) continue;
+    const key = readKey(text, place);
+    const previous = properties.get(key);
+    if (previous) {
+      pushAll(previous.before, comments.before);
+      pushAll(previous.inline, comments.inline);
+      pushAll(previous.after, comments.after);
+    } else properties.set(key, comments);
   }
-  const elements = Array.isArray(value) ? (value as unknown[]) : [];
-  const commentedIndices = Array.isArray(value) ? [...entries.keys()] : [];
-  return {
+  const result: ContainerComments = {
     header: copy(header),
     head: copy(head),
-    entries: convertedEntries,
+    entries: properties ?? entries,
     tail: copy(tail),
-    identities: new Map(commentedIndices.map((i) => [i, createIdentity(elements[i])])),
-    // An identity for each element would take much memory.
-    elements: hasRepeated(elements, commentedIndices) ? elements.map(createIdentity) : undefined,
+    identities: noIdentities,
+    elements: undefined,
   };
+  if (parent && Array.isArray(value) && entries.size > 0) trackElements(result, value, entries);
+  return result;
 }
 
-/** Whether an element at one of the indices equals another element. Parsed objects and arrays never do. */
-function hasRepeated(elements: readonly unknown[], indices: readonly number[]): boolean {
-  const candidates = new Set(indices.map((i) => elements[i]).filter((element) => !isObject(element)));
-  return candidates.size > 0 && elements.filter((element) => candidates.has(element)).length > candidates.size;
+function trackElements(
+  result: ContainerComments,
+  elements: readonly unknown[],
+  entries: ReadonlyMap<number, EntryComments>
+): void {
+  const byIndex = new Map<number, unknown>();
+  const candidates = new Set<unknown>();
+  for (const i of entries.keys()) {
+    const element = elements[i];
+    const identity = createIdentity(element);
+    byIndex.set(i, identity);
+    if (!isObject(element)) candidates.add(identity);
+  }
+  result.identities = byIndex;
+  if (candidates.size === 0) return;
+  let remaining = candidates.size;
+  for (const element of elements) {
+    if (candidates.has(getIdentity(element)) && --remaining < 0) {
+      result.elements = elements.map(createIdentity);
+      return;
+    }
+  }
 }
 
 function createIdentity(element: unknown): unknown {
