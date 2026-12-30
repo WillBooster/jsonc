@@ -66,10 +66,21 @@ test('the source uses only standard ECMAScript APIs', () => {
 });
 
 function typeCheck(filePath: string): void {
-  // `types` and `lib` leave out the declarations of Node.js, Bun, and the DOM.
-  const options = ['--ignoreConfig', '--noEmit', '--strict', '--types', '', '--lib', 'es2023', '--target', 'es2023'];
-  const tscPath = path.join(rootDirPath, 'node_modules/.bin/tsc');
-  run(tscPath, [...options, '--module', 'nodenext', filePath], consumerDirPath);
+  fs.writeFileSync(
+    path.join(consumerDirPath, 'tsconfig.json'),
+    JSON.stringify({
+      compilerOptions: {
+        noEmit: true,
+        strict: true,
+        types: [],
+        lib: ['es2023'],
+        target: 'es2023',
+        module: 'nodenext',
+      },
+      files: [filePath],
+    })
+  );
+  run('bun', ['check', '--no-script', '--project', 'tsconfig.json'], consumerDirPath);
 }
 
 function run(command: string, args: string[], cwd: string): string {
