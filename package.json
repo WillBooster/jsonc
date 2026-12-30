@@ -8,14 +8,15 @@
     "jsonc",
     "parser"
   ],
-  "license": "MIT",
+  "license": "Apache-2.0",
   "author": "WillBooster Inc.",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/WillBooster/jsonc.git"
   },
   "files": [
-    "dist/"
+    "dist/",
+    "NOTICE"
   ],
   "type": "module",
   "sideEffects": false,
