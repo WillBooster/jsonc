@@ -1,7 +1,7 @@
 ## Project Information
 
 - Name: `@willbooster/jsonc`
-- Description: Zero-dependency JSONC parser and comment-preserving editor written in TypeScript
+- Description: Zero-dependency JSONC parser, stringifier, and editor that keep comments, written in TypeScript
 - Package Manager: bun
 - This codebase is yours: how it's built is your call, and you'll keep building on it; what it's for is set by the requester.
 
@@ -16,7 +16,7 @@
 - After making changes, run locally only `bun run verify` (type checking and linting; up to 10 minutes) and the relevant tests (e.g., `bun wb test test/unit/example.test.ts --grep 'case name'`); leave the full suite (`bun run verify-full`; up to 1 hour) to the PR's CI, or run it locally if PR CI does not. Fix errors your change caused, including CI failures, until they pass; report a failure that also occurs on the base branch or comes from infrastructure, with its evidence, instead of working around it.
   - Wait for a command to finish without restarting it, by completion notification or the longest permitted wait; no output does not mean it has stopped. If its output is not enough, read the log file it names before rerunning. If the environment kills long-running commands, run them detached with a saved log and exit status.
   - `verify` prints `code-gauge` violations without failing; follow the handling instructions printed after them.
-- Once verified, commit and push to the current branch, and create a PR via `gh` if none exists for the branch, unless the user asked only for an investigation, an experiment, or a local change. Use Conventional Commits and create new commits instead of amending. End the commit message with a blank line followed by `Co-authored-by: WillBooster (AGENT_NAME) <agent@willbooster.com>`, replacing only `AGENT_NAME` with your agent name (e.g., `Claude Code`), the only AI attribution to add.
+- Once verified, commit and push to the current branch, and create a PR via `gh` if none exists for the branch, unless the user asked only for an investigation, an experiment, or a local change. Use Conventional Commits and create new commits instead of amending. End the commit message with a blank line followed by `Co-authored-by: WillBooster (AGENT_NAME) <agent@willbooster.com>`, replacing `AGENT_NAME` with your agent name (e.g., `Claude Code`), the only AI attribution to add.
 - Base every PR body, also when updating one, on `.github/pull_request_template.md`, even when a skill or workflow supplies its own skeleton: keep the template's headings in order and follow its comments.
 - Base each issue on the closest template under `.github/ISSUE_TEMPLATE/` (none for a question or note that fits no template) and follow its comments.
 - In explanatory text (commit messages, PR bodies, documentation, code comments, etc.) other than the PR body's Requirements section, the front matter of `README.md`, and files that record history by design (e.g., a changelog), describe only the current implementation: name only identifiers, features, and concepts you confirm exist in the final diff or the current codebase, and mention a past state only where needed to understand the current design or when explicitly asked. Delete or rewrite such text that no longer matches, even in files you are not otherwise changing.
@@ -43,9 +43,16 @@
 
 ## Maintenance Scope
 
-This package parses and edits JSON with comments and trailing commas while keeping comments and formatting. Keep these properties:
+This package parses, stringifies, and edits JSON with comments and trailing commas while keeping comments, and in documents also formatting. Keep these properties:
 
 - No runtime dependencies, and only a few devDependencies: the package exists to reduce npm supply-chain risk.
 - Only standard ECMAScript APIs, so that it runs in Node.js, Bun, browsers, and Cloudflare Workers.
 - Parsing takes time linear in the input size.
 - Malformed input throws an error with its position instead of being guessed at.
+- `parse` leaves values to the `JSON.parse` of the runtime: `src/scan.ts` only takes comments and trailing commas out of the text. This is faster than building values in JavaScript, and the values hold no part of the text in memory. `src/tree.ts` checks the syntax only for errors and documents.
+- `stringify` writes every comment that `parse` accepts back, except where `README.md` says otherwise, and never puts one on another element than its own. If that is uncertain, drop the comment instead of guessing. Values never get extra properties for comments.
+- An unedited document stringifies to exactly its input. An edit changes only the text it needs to, and comments stay with the elements they belong to, as `README.md` defines.
+
+Do not add JSON5, recovery from malformed text, or a public syntax tree. Name the methods of documents as in `@willbooster/yaml`, and `stringify` as in `@willbooster/toml`.
+
+Do not copy or translate code from other JSON libraries. `test/fixtures/json-test-suite` is a submodule of third-party test data under its own license. Never publish it to npm.
